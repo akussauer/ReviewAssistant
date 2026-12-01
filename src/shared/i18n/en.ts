@@ -644,6 +644,18 @@ export const en = {
     restartOff: 'Restart with plugins off',
     wait: 'Wait'
   },
+  // What plugins add to the app (spec §15): the Plugins menu, panels, settings.
+  pluginUi: {
+    menu: 'Plugins',
+    resize: 'Resize the panel',
+    closePanel: 'Close the panel',
+    askedBy: 'Asked by the plugin {name}',
+    settings: 'Plugin settings',
+    hotkeys: 'Plugin commands',
+    noHotkey: 'No hotkey',
+    removeHotkey: 'Remove the hotkey',
+    suggestedHotkey: "Use the plugin's suggestion"
+  },
   // The assistant, as main reports it (spec §10).
   assistantMain: {
     noKey: 'No API key. Set one in Settings → Preferences.',

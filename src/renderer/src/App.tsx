@@ -27,6 +27,7 @@ import { toggleSearchBar } from './lib/searchBar'
 import { Welcome } from './components/Welcome/Welcome'
 import { assistantStore, reviewStore, useReview } from './store'
 import { startPlugins } from './plugins'
+import { PluginConfirm, PluginPanel, PluginStatusItems } from './components/Plugins/PluginUi'
 import type { Tab } from '../../shared/ipc'
 
 const dialogOpen = (): boolean =>
@@ -272,7 +273,10 @@ function App(): React.JSX.Element | null {
   if (file === undefined) return null
   return (
     <div className="flex h-screen flex-col">
-      <TitleBar title={file ? t('app.titleWithFile', { name: file.name }) : t('app.title')} />
+      <TitleBar
+        title={file ? t('app.titleWithFile', { name: file.name }) : t('app.title')}
+        hasFile={file !== null}
+      />
       <div className="min-h-0 flex-1">
         {file === null ? (
           <Welcome />
@@ -292,6 +296,7 @@ function App(): React.JSX.Element | null {
           onClose={() => setDialog(null)}
         />
       )}
+      <PluginConfirm />
     </div>
   )
 }
@@ -361,6 +366,7 @@ function ReviewView(): React.JSX.Element | null {
             <ReviewTable tabId={activeTab.id} rows={rows} />
           </div>
         )}
+        <PluginPanel tab={activeTab} />
         {activeTab.assistantEnabled && (
           <AssistantPanel
             key={`assistant-${activeTab.id}`}
@@ -429,6 +435,7 @@ function StatusBar({ rows, tab }: { rows: TabRows; tab: Tab }): React.JSX.Elemen
         </span>
       )}
       <span className="ml-auto flex items-center gap-3">
+        <PluginStatusItems />
         <ClaudeReading />
         <BotButton tab={tab} />
       </span>

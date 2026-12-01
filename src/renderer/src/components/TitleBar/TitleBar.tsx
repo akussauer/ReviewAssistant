@@ -3,7 +3,11 @@ import { Menubar } from 'radix-ui'
 import { useEffect, useRef, useState } from 'react'
 import icon from '../../../../../resources/icon.png'
 import type { MenuNode } from '../../../../shared/ipc'
-import { matchesHotkey } from '../../lib/hotkeys'
+import { describeHotkey, matchesHotkey } from '../../lib/hotkeys'
+import { useT } from '../../lib/i18n'
+import { pluginRuntime, usePluginRuntime } from '../../plugins'
+import { commandHotkeys, type RegisteredCommand, type RegisteredPanel } from '../../plugins/runtime'
+import { useReview } from '../../store'
 
 // The window's title bar (plan M10c): app icon, the menu, and the review's name, in the
 // app's theme. Windows can't theme its own menu bar, so main hides it and sends us a copy
@@ -99,8 +103,19 @@ function useWindowButtonColours(bar: React.RefObject<HTMLDivElement | null>): vo
   }, [bar])
 }
 
-export function TitleBar({ title }: { title: string }): React.JSX.Element {
+// The Plugins menu's value in the Menubar (main's menus use their position ids).
+const PLUGINS_MENU = 'plugins'
+
+export function TitleBar({
+  title,
+  hasFile
+}: {
+  title: string
+  hasFile: boolean // a review is open (plugin panels need one)
+}): React.JSX.Element {
   const [menu, setMenu] = useState<MenuNode[]>([])
+  const t = useT()
+  const pluginItems = usePluginRuntime((s) => s.commands.length + s.panels.length)
   const [open, setOpen] = useState('') // the open menu's id; '' = none
   const [mnemonics, setMnemonics] = useState(false) // underline the Alt letters
   const bar = useRef<HTMLDivElement>(null)
@@ -124,6 +139,9 @@ export function TitleBar({ title }: { title: string }): React.JSX.Element {
   }, [])
 
   const top = menu.filter((m): m is Item => m.kind === 'item')
+  // The Plugins menu (spec §15), drawn by the page itself: shown while plugins add to it.
+  if (pluginItems > 0)
+    top.push({ kind: 'item', id: PLUGINS_MENU, label: t('pluginUi.menu'), enabled: true })
   // The key handlers below are added once; they read the latest menu and state from here.
   const latest = useRef({ top, open })
   useEffect(() => {
@@ -147,10 +165,14 @@ export function TitleBar({ title }: { title: string }): React.JSX.Element {
       if (!e.altKey || e.ctrlKey || e.metaKey) return
       // By the physical key ("KeyF"), so it works on non-Latin keyboard layouts too.
       const letter = /^Key([A-Z])$/.exec(e.code)?.[1].toLowerCase()
-      const target = latest.current.top.find(
-        (m) => letter !== undefined && firstLetter(m.label) === letter
+      // Several menus may share a letter (e.g. Paramètres and Plugins): each press opens the
+      // next of them, as in native Windows menus.
+      const same = latest.current.top.filter(
+        (m) => m.enabled && letter !== undefined && firstLetter(m.label) === letter
       )
-      if (!target?.enabled) return
+      const at = same.findIndex((m) => m.id === latest.current.open)
+      const target = same[(at + 1) % same.length]
+      if (!target) return
       e.preventDefault()
       setOpen(target.id)
     }
@@ -265,7 +287,17 @@ export function TitleBar({ title }: { title: string }): React.JSX.Element {
                     if (!at || at === document.body || inMenu(at)) restoreFocus()
                   }}
                 >
-                  <Entries nodes={m.submenu ?? []} run={run} />
+                  {m.id === PLUGINS_MENU ? (
+                    <PluginEntries
+                      hasFile={hasFile}
+                      before={() => {
+                        restoreFocus()
+                        setMnemonics(false)
+                      }}
+                    />
+                  ) : (
+                    <Entries nodes={m.submenu ?? []} run={run} />
+                  )}
                 </Menubar.Content>
               </Menubar.Portal>
             </Menubar.Menu>
@@ -276,6 +308,96 @@ export function TitleBar({ title }: { title: string }): React.JSX.Element {
         </span>
       </div>
     </div>
+  )
+}
+
+type PluginGroup = { commands: RegisteredCommand[]; panels: RegisteredPanel[] }
+
+// Commands and panel switches, grouped by plugin; a submenu per plugin once there are two.
+function PluginEntries({
+  hasFile,
+  before
+}: {
+  hasFile: boolean
+  before(): void
+}): React.JSX.Element {
+  const commands = usePluginRuntime((s) => s.commands)
+  const panels = usePluginRuntime((s) => s.panels)
+  const settings = useReview((s) => s.settings)
+  const activeTabId = useReview((s) => s.activeTabId)
+  const openPanel = useReview((s) =>
+    hasFile ? s.tabs.find((tab) => tab.id === s.activeTabId)?.view.pluginPanel : undefined
+  )
+  const keys = commandHotkeys(commands, settings)
+  const isMac = navigator.platform.startsWith('Mac')
+  const groups = new Map<string, PluginGroup>()
+  const group = (name: string): PluginGroup => {
+    if (!groups.has(name)) groups.set(name, { commands: [], panels: [] })
+    return groups.get(name)!
+  }
+  for (const c of commands) group(c.pluginName).commands.push(c)
+  for (const p of panels) group(p.pluginName).panels.push(p)
+
+  const items = (g: PluginGroup): React.JSX.Element => (
+    <>
+      {g.commands.map((c) => (
+        <Menubar.Item
+          key={c.key}
+          className={ITEM}
+          onSelect={() => {
+            before()
+            c.run()
+          }}
+        >
+          <span className="min-w-0 flex-1">{c.name}</span>
+          {keys.has(c.key) && (
+            <span className="ml-auto text-xs tracking-wide text-muted-foreground">
+              {describeHotkey(keys.get(c.key)!, isMac)}
+            </span>
+          )}
+        </Menubar.Item>
+      ))}
+      {g.commands.length > 0 && g.panels.length > 0 && (
+        <Menubar.Separator className="-mx-1 my-1 h-px bg-border" />
+      )}
+      {g.panels.map((p) => (
+        <Menubar.Item
+          key={p.key}
+          className={ITEM}
+          disabled={!hasFile}
+          onSelect={() => {
+            before()
+            if (openPanel === p.key) pluginRuntime.closePanel(activeTabId)
+            else pluginRuntime.openPanel(p.key)
+          }}
+        >
+          <span className="min-w-0 flex-1">
+            {openPanel === p.key && '✓ '}
+            {p.title}
+          </span>
+        </Menubar.Item>
+      ))}
+    </>
+  )
+
+  const list = [...groups]
+  if (list.length === 1) return items(list[0][1])
+  return (
+    <>
+      {list.map(([name, g]) => (
+        <Menubar.Sub key={name}>
+          <Menubar.SubTrigger className={ITEM}>
+            {name}
+            <ChevronRightIcon className="ml-auto size-4" />
+          </Menubar.SubTrigger>
+          <Menubar.Portal>
+            <Menubar.SubContent className={`${CONTENT} max-w-[32rem]`} alignOffset={-5}>
+              {items(g)}
+            </Menubar.SubContent>
+          </Menubar.Portal>
+        </Menubar.Sub>
+      ))}
+    </>
   )
 }
 

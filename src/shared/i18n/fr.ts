@@ -659,6 +659,17 @@ export const fr: Messages<En> = {
     restartOff: 'Redémarrer sans plugins',
     wait: 'Attendre'
   },
+  pluginUi: {
+    menu: 'Plugins',
+    resize: 'Redimensionner le panneau',
+    closePanel: 'Fermer le panneau',
+    askedBy: 'Demandé par le plugin {name}',
+    settings: 'Réglages des plugins',
+    hotkeys: 'Commandes des plugins',
+    noHotkey: 'Aucun raccourci',
+    removeHotkey: 'Supprimer le raccourci',
+    suggestedHotkey: 'Utiliser la suggestion du plugin'
+  },
   assistantMain: {
     noKey: 'Aucune clé d’API. Définissez-en une dans Paramètres → Préférences.',
     checkFailed: 'La vérification de la clé a échoué : {reason}',

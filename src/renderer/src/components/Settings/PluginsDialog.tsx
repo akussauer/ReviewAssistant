@@ -22,6 +22,7 @@ import {
 } from '../ui/dialog'
 import { Label } from '../ui/label'
 import { useT } from '../../lib/i18n'
+import { PluginSettingsSections } from '../Plugins/PluginUi'
 
 // Settings > Plugins (spec §12.1, §15): the Obsidian theme, and community plugins. Every
 // change applies and is saved at once (plugins load or unload straight away), so there's
@@ -76,7 +77,7 @@ export function PluginsDialog({ onClose }: { onClose: () => void }): React.JSX.E
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="sm:max-w-3xl">
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
         <DialogHeader>
           <DialogTitle>{t('plugins.title')}</DialogTitle>
           <DialogDescription>{t('plugins.description')}</DialogDescription>
@@ -219,6 +220,8 @@ export function PluginsDialog({ onClose }: { onClose: () => void }): React.JSX.E
             </>
           )}
         </section>
+
+        <PluginSettingsSections />
 
         {error && (
           <p className="text-sm text-destructive" role="alert">

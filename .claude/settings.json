@@ -19,7 +19,11 @@
       "Bash(node -e \"const l=require\\('./package-lock.json'\\).packages;for\\(const k of Object.keys\\(l\\)\\)if\\(/vitest|node_modules\\\\/vite$/.test\\(k\\)\\)console.log\\(k,l[k].version\\)\")",
       "Bash(node -e \"const l=require\\('./node_modules/.package-lock.json'\\).packages;for\\(const k of Object.keys\\(l\\)\\)if\\(/vitest|node_modules\\\\/vite$/.test\\(k\\)\\)console.log\\(k,l[k].version\\)\")",
       "Bash(env)",
-      "PowerShell(Set-Location 'D:\\\\Projects\\\\ReviewAssistantElectron'; npm run lint 2>&1 | Select-Object -Last 4; npm run typecheck 2>&1 | Select-String \"error\"; \"typecheck exit: $LASTEXITCODE\")"
+      "PowerShell(Set-Location 'D:\\\\Projects\\\\ReviewAssistantElectron'; npm run lint 2>&1 | Select-Object -Last 4; npm run typecheck 2>&1 | Select-String \"error\"; \"typecheck exit: $LASTEXITCODE\")",
+      "Bash(git fetch *)",
+      "Bash(gh pr *)",
+      "Bash(git push *)",
+      "Bash(git checkout *)"
     ]
   }
 }

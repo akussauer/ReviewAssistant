@@ -652,6 +652,17 @@ export const de: Messages<En> = {
     restartOff: 'Ohne Plugins neu starten',
     wait: 'Warten'
   },
+  pluginUi: {
+    menu: 'Plugins',
+    resize: 'Bereich in der Breite ändern',
+    closePanel: 'Bereich schließen',
+    askedBy: 'Gefragt vom Plugin {name}',
+    settings: 'Plugin-Einstellungen',
+    hotkeys: 'Plugin-Befehle',
+    noHotkey: 'Kein Tastenkürzel',
+    removeHotkey: 'Tastenkürzel entfernen',
+    suggestedHotkey: 'Vorschlag des Plugins verwenden'
+  },
   assistantMain: {
     noKey: 'Kein API-Schlüssel. Legen Sie einen unter Einstellungen → Optionen fest.',
     checkFailed: 'Schlüsselprüfung fehlgeschlagen: {reason}',

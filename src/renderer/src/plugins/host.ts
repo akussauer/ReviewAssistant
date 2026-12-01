@@ -1,6 +1,7 @@
 import { createStore, type StoreApi } from 'zustand/vanilla'
 import { PLUGIN_API_VERSION, type Api, type RunnablePlugin } from '../../../shared/ipc'
-import { Plugin, runCleanups, type PluginApp } from './Plugin'
+import type { PluginApp } from '../../../shared/pluginApi'
+import { Plugin, runCleanups } from './Plugin'
 
 // The page's plugin host (spec §15, plan M12a): runs the plugins main says may run, all
 // together in this page (like Obsidian), and loads/unloads them live when that changes.
@@ -24,9 +25,18 @@ export type PluginHost = {
   watchRuntimeErrors(target?: Window): () => void
 }
 
+// Builds one plugin's `ra` object (plugins/runtime.ts); dispose() removes everything the
+// plugin registered through it. `onError` reports errors from the plugin's callbacks.
+export type CreateApp = (
+  info: RunnablePlugin,
+  base: { apiVersion: number; appVersion: string },
+  onError: (err: unknown) => void
+) => { app: PluginApp; dispose(): void }
+
 type Options = {
   api: Api
   appVersion: () => Promise<string>
+  createApp?: CreateApp
   // Imports a plugin's entry; a function so tests can stand in for the real import().
   importEntry?: (url: string) => Promise<{ default?: unknown }>
   onError?: (name: string, message: string) => void // shows it to the user
@@ -51,14 +61,17 @@ export function createPluginHost(opts: Options): PluginHost {
   const importEntry = opts.importEntry ?? ((url) => import(/* @vite-ignore */ url))
   const timeout = opts.onloadTimeout ?? 10_000
   const store = createStore<PluginHostState>()(() => ({ loaded: [], errors: {} }))
-  const running = new Map<string, { info: RunnablePlugin; plugin: Plugin }>()
+  const running = new Map<string, { info: RunnablePlugin; plugin: Plugin; dispose(): void }>()
+  // Tests run without the app's runtime: plugins then get only the versions.
+  const createApp: CreateApp =
+    opts.createApp ?? ((_info, base) => ({ app: base as PluginApp, dispose: () => {} }))
   // id@version that failed to load: not retried until disabled, or a new version arrives.
   const failed = new Set<string>()
   const key = (p: RunnablePlugin): string => `${p.id}@${p.version}`
   const lastRuntime = new Map<string, number>() // id -> when its last runtime error was reported
   let loads = 0
   let queue: Promise<void> = Promise.resolve()
-  let app: PluginApp | null = null
+  let base: { apiVersion: number; appVersion: string } | null = null
 
   const publish = (): void => store.setState({ loaded: [...running.keys()] })
 
@@ -82,12 +95,26 @@ export function createPluginHost(opts: Options): PluginHost {
       report(entry.info, 'onunload', err)
     }
     runCleanups(entry.plugin, (err) => report(entry.info, 'onunload', err))
+    try {
+      entry.dispose()
+    } catch (err) {
+      console.error(`Plugin ${id}: removing what it registered failed`, err)
+    }
+  }
+
+  // An error from a plugin's own code after onload (callbacks, timers, promises); at most
+  // one report a second per plugin, so a plugin throwing on every key can't flood.
+  const reportRuntime = (info: RunnablePlugin, err: unknown): void => {
+    const now = Date.now()
+    if (now - (lastRuntime.get(info.id) ?? -Infinity) < RUNTIME_GAP_MS) return
+    lastRuntime.set(info.id, now)
+    report(info, 'runtime', err)
   }
 
   const load = async (info: RunnablePlugin): Promise<void> => {
     let mod: { default?: unknown }
     try {
-      app ??= Object.freeze({
+      base ??= Object.freeze({
         apiVersion: PLUGIN_API_VERSION,
         appVersion: await opts.appVersion()
       })
@@ -109,14 +136,16 @@ export function createPluginHost(opts: Options): PluginHost {
       )
     }
     let plugin: Plugin
+    const { app, dispose } = createApp(info, base, (err) => reportRuntime(info, err))
     try {
       const manifest = Object.freeze({ id: info.id, name: info.name, version: info.version })
       plugin = new (Main as new (a: PluginApp, m: typeof manifest) => Plugin)(app, manifest)
     } catch (err) {
+      dispose()
       failed.add(key(info))
       return report(info, 'load', err)
     }
-    running.set(info.id, { info, plugin })
+    running.set(info.id, { info, plugin, dispose })
     // onload failing (now, or after the slow notice) undoes whatever it registered.
     const onloadFailed = (err: unknown): void => {
       failed.add(key(info))
@@ -181,11 +210,7 @@ export function createPluginHost(opts: Options): PluginHost {
     watchRuntimeErrors(target = window) {
       const runtime = (where: string | undefined, err: unknown): void => {
         const entry = running.get(pluginIdOf(where) ?? '')
-        if (!entry) return
-        const now = Date.now()
-        if (now - (lastRuntime.get(entry.info.id) ?? -Infinity) < RUNTIME_GAP_MS) return
-        lastRuntime.set(entry.info.id, now)
-        report(entry.info, 'runtime', err)
+        if (entry) reportRuntime(entry.info, err)
       }
       const onError = (e: ErrorEvent): void => {
         const err: unknown = e.error ?? new Error(e.message)

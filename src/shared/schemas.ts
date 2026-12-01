@@ -99,7 +99,9 @@ const TabType = z.enum(['review', 'synthesis'])
 const View = z.looseObject({
   sort: z.object({ columnId: Id, desc: z.boolean() }).nullable().optional(),
   search: z.string().max(2000).optional(),
-  filters: z.record(z.string(), z.string().max(2000)).optional()
+  filters: z.record(z.string(), z.string().max(2000)).optional(),
+  pluginPanel: z.string().max(200).nullable().optional(),
+  pluginPanelWidth: z.number().int().min(0).max(10_000).optional()
 }) satisfies z.ZodType<TabView>
 
 export const TabCreateSchema = z.object({
@@ -196,29 +198,45 @@ export const SpellcheckLanguagesSchema = z
   .max(MAX_SPELLCHECK_LANGUAGES)
   .refine((codes) => new Set(codes).size === codes.length, 'A language is chosen twice')
 
-export const SettingsSchema = z.object({
-  theme: ThemeSchema,
-  uiLanguage: UiLanguageSchema,
-  spellcheckLanguages: SpellcheckLanguagesSchema,
-  markdownColour: HexColour,
-  markdownColourOverride: z.boolean(),
-  markdownColours: z.partialRecord(z.enum(MARKDOWN_KINDS), HexColour),
-  searchHighlightColour: HexColour,
-  searchHighlightOverride: z.boolean(),
-  hotkeys: z
-    .object({
-      newRow: AcceleratorSchema,
-      newColumn: AcceleratorSchema,
-      saveAs: AcceleratorSchema,
-      toggleAssistant: AcceleratorSchema
-    })
-    .refine(
-      (h) => new Set(Object.values(h)).size === HOTKEY_NAMES.length,
-      'Each hotkey must be different'
-    ),
-  assistant: AssistantSettingsSchema,
-  claudeDesktop: z.boolean()
-}) satisfies z.ZodType<Settings>
+// "<plugin id>:<command id>" -> an accelerator, or '' for none (spec §15).
+export const PluginCommandKey = z
+  .string()
+  .regex(/^[a-z0-9][a-z0-9_-]{0,63}:[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/)
+export const PluginHotkeysSchema = z
+  .record(PluginCommandKey, z.union([AcceleratorSchema, z.literal('')]))
+  .refine((h) => Object.keys(h).length <= 1000, 'Too many plugin hotkeys')
+
+export const SettingsSchema = z
+  .object({
+    theme: ThemeSchema,
+    uiLanguage: UiLanguageSchema,
+    spellcheckLanguages: SpellcheckLanguagesSchema,
+    markdownColour: HexColour,
+    markdownColourOverride: z.boolean(),
+    markdownColours: z.partialRecord(z.enum(MARKDOWN_KINDS), HexColour),
+    searchHighlightColour: HexColour,
+    searchHighlightOverride: z.boolean(),
+    hotkeys: z
+      .object({
+        newRow: AcceleratorSchema,
+        newColumn: AcceleratorSchema,
+        saveAs: AcceleratorSchema,
+        toggleAssistant: AcceleratorSchema
+      })
+      .refine(
+        (h) => new Set(Object.values(h)).size === HOTKEY_NAMES.length,
+        'Each hotkey must be different'
+      ),
+    pluginHotkeys: PluginHotkeysSchema,
+    assistant: AssistantSettingsSchema,
+    claudeDesktop: z.boolean()
+  })
+  .refine((s) => {
+    // A plugin command's hotkey can't be a built-in one's or another command's.
+    const used = Object.values(s.pluginHotkeys).filter(Boolean)
+    const builtIn = new Set(Object.values(s.hotkeys))
+    return new Set(used).size === used.length && !used.some((a) => builtIn.has(a))
+  }, 'Each hotkey must be different') satisfies z.ZodType<Settings>
 
 // The key being typed in Preferences. Trimmed, since pasting often adds a space.
 const ApiKey = z.string().trim().min(1, 'Enter a key').max(1000)

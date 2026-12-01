@@ -20,6 +20,7 @@ export function currentSettings(): Settings {
     searchHighlightColour: c.searchHighlightColour,
     searchHighlightOverride: c.searchHighlightOverride,
     hotkeys: c.hotkeys,
+    pluginHotkeys: c.pluginHotkeys,
     assistant: c.assistant,
     claudeDesktop: c.claudeDesktop
   }

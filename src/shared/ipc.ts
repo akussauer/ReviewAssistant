@@ -208,6 +208,9 @@ export type TabView = {
   sort?: SortSpec | null
   search?: string
   filters?: Record<string, string>
+  // The plugin panel open in this tab ("<plugin id>/<panel id>"; spec §15) and its width.
+  pluginPanel?: string | null
+  pluginPanelWidth?: number
   [key: string]: unknown
 }
 
@@ -472,6 +475,9 @@ export type Settings = {
   searchHighlightColour: string // e.g. #FFD400
   searchHighlightOverride: boolean
   hotkeys: Record<HotkeyName, string>
+  // Plugin commands' hotkeys (spec §15), by "<plugin id>:<command id>". '' = none, even if
+  // the plugin suggests one; a command not listed uses its suggestion while that's free.
+  pluginHotkeys: Record<string, string>
   assistant: AssistantSettings
   // Settings > Preferences > Connect to Claude Desktop (spec §10.1): the local pipe that the
   // Claude Desktop extension reads the open review through. Off by default.
@@ -494,6 +500,7 @@ export const DEFAULT_SETTINGS: Settings = {
     saveAs: 'CmdOrCtrl+Shift+S',
     toggleAssistant: 'CmdOrCtrl+Shift+A'
   },
+  pluginHotkeys: {},
   assistant: {
     provider: 'openrouter',
     baseUrl: '',

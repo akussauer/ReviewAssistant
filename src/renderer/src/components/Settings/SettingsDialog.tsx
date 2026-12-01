@@ -15,6 +15,8 @@ import { captureHotkey, describeHotkey } from '../../lib/hotkeys'
 import { useLocale, useT } from '../../lib/i18n'
 import { kindColour } from '../../lib/markdown'
 import { rich } from '../../lib/rich'
+import { usePluginRuntime } from '../../plugins'
+import { commandHotkeys, type RegisteredCommand } from '../../plugins/runtime'
 import { assistantStore, reviewStore, useReview } from '../../store'
 import {
   AlertDialog,
@@ -66,6 +68,10 @@ export function SettingsDialog({ onClose }: { onClose: () => void }): React.JSX.
   const [saved, setSaved] = useState<Settings | null>(null)
   const [draft, setDraft] = useState<Settings | null>(null)
   const [capturing, setCapturing] = useState<HotkeyName | null>(null)
+  // A plugin command whose hotkey is being set (spec §15), by its key.
+  const [capturingCmd, setCapturingCmd] = useState<string | null>(null)
+  const [cmdErrors, setCmdErrors] = useState<Record<string, string | undefined>>({})
+  const commands = usePluginRuntime((s) => s.commands)
   const [keyErrors, setKeyErrors] = useState<Partial<Record<HotkeyName, string>>>({})
   const [confirmReset, setConfirmReset] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -125,6 +131,39 @@ export function SettingsDialog({ onClose }: { onClose: () => void }): React.JSX.
     }
   }
 
+  // Plugin commands' hotkeys set in Preferences, named for the "Already used by" message.
+  const commandName = (key: string): string => {
+    const c = commands.find((x) => x.key === key)
+    return c ? `${c.pluginName}: ${c.name}` : key
+  }
+  const pluginTaken = (except?: string): { accelerator: string; name: string }[] =>
+    Object.entries(draft?.pluginHotkeys ?? {})
+      .filter(([key, accelerator]) => accelerator && key !== except)
+      .map(([key, accelerator]) => ({ accelerator, name: commandName(key) }))
+
+  const setCommandHotkey = (key: string, accelerator: string | null): void => {
+    if (!draft) return
+    const pluginHotkeys = { ...draft.pluginHotkeys }
+    if (accelerator === null)
+      delete pluginHotkeys[key] // back to the plugin's suggestion
+    else pluginHotkeys[key] = accelerator // '' = none
+    setCmdErrors((k) => ({ ...k, [key]: undefined }))
+    preview({ ...draft, pluginHotkeys })
+  }
+
+  const onCommandKey = (key: string, e: React.KeyboardEvent): void => {
+    if (capturingCmd !== key || !draft) return
+    if (e.key === 'Tab' && !e.ctrlKey && !e.altKey && !e.metaKey) return setCapturingCmd(null)
+    e.preventDefault()
+    e.stopPropagation()
+    if (e.key === 'Escape') return setCapturingCmd(null)
+    const result = captureHotkey(e.nativeEvent, draft.hotkeys, isMac, t, pluginTaken(key))
+    if (result.kind === 'waiting') return
+    if (result.kind === 'error') return setCmdErrors((k) => ({ ...k, [key]: result.message }))
+    setCapturingCmd(null)
+    setCommandHotkey(key, result.accelerator)
+  }
+
   const onHotkeyKey = (name: HotkeyName, e: React.KeyboardEvent): void => {
     if (capturing !== name || !draft) return
     // Tab still moves on; Esc stops capturing (and doesn't close the dialog, see below).
@@ -134,7 +173,8 @@ export function SettingsDialog({ onClose }: { onClose: () => void }): React.JSX.
     if (e.key === 'Escape') return setCapturing(null)
     const others = { ...draft.hotkeys }
     delete others[name]
-    const result = captureHotkey(e.nativeEvent, others, isMac, t)
+    // A plugin's suggested hotkey gives way; one set here doesn't.
+    const result = captureHotkey(e.nativeEvent, others, isMac, t, pluginTaken())
     if (result.kind === 'waiting') return
     if (result.kind === 'error') return setKeyErrors((k) => ({ ...k, [name]: result.message }))
     setKeyErrors((k) => ({ ...k, [name]: undefined }))
@@ -147,7 +187,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }): React.JSX.
       <DialogContent
         className="max-h-[90vh] overflow-y-auto sm:max-w-xl"
         // While a hotkey is being set, Esc only stops that.
-        onEscapeKeyDown={(e) => capturing && e.preventDefault()}
+        onEscapeKeyDown={(e) => (capturing || capturingCmd) && e.preventDefault()}
       >
         <DialogHeader>
           <DialogTitle>{t('preferences.title')}</DialogTitle>
@@ -232,6 +272,18 @@ export function SettingsDialog({ onClose }: { onClose: () => void }): React.JSX.
                 onKeyDown={(e) => onHotkeyKey(name, e)}
               />
             ))}
+            {commands.length > 0 && (
+              <PluginHotkeys
+                commands={commands}
+                draft={draft}
+                capturing={capturingCmd}
+                errors={cmdErrors}
+                onStart={setCapturingCmd}
+                onStop={(key) => setCapturingCmd((c) => (c === key ? null : c))}
+                onKeyDown={onCommandKey}
+                onSet={setCommandHotkey}
+              />
+            )}
 
             <AssistantSection
               settings={draft.assistant}
@@ -284,6 +336,7 @@ export function SettingsDialog({ onClose }: { onClose: () => void }): React.JSX.
             <AlertDialogAction
               onClick={() => {
                 setKeyErrors({})
+                setCmdErrors({})
                 preview(DEFAULT_SETTINGS)
               }}
             >
@@ -525,6 +578,87 @@ function SpellcheckPicker(props: {
       })}
       <p className="text-xs text-muted-foreground">{t('preferences.spellcheckHint')}</p>
     </div>
+  )
+}
+
+// Hotkeys for running plugins' commands (spec §15): a plugin may suggest one, used while
+// it's free; here it can be changed, removed (×) or put back to the suggestion (↺).
+function PluginHotkeys(props: {
+  commands: RegisteredCommand[]
+  draft: Settings
+  capturing: string | null
+  errors: Record<string, string | undefined>
+  onStart(key: string): void
+  onStop(key: string): void
+  onKeyDown(key: string, e: React.KeyboardEvent): void
+  onSet(key: string, accelerator: string | null): void
+}): React.JSX.Element {
+  const t = useT()
+  const keys = commandHotkeys(props.commands, props.draft)
+  return (
+    <>
+      <p className="col-span-2 mt-2 text-xs font-medium tracking-wide text-muted-foreground uppercase">
+        {t('pluginUi.hotkeys')}
+      </p>
+      {props.commands.map((c, i) => {
+        const id = `pref-plugin-key-${i}`
+        const capturing = props.capturing === c.key
+        const value = keys.get(c.key)
+        const custom = c.key in props.draft.pluginHotkeys
+        return (
+          <div key={c.key} className="contents">
+            <Label htmlFor={id} title={c.pluginName}>
+              {c.pluginName}: {c.name}
+            </Label>
+            <div className="grid gap-1">
+              <div className="flex gap-1">
+                <button
+                  id={id}
+                  type="button"
+                  className={`h-9 min-w-0 flex-1 rounded-md border px-3 text-left font-mono text-sm ${
+                    capturing ? 'border-ring ring-[3px] ring-ring/50' : 'border-input'
+                  } ${value ? '' : 'text-muted-foreground'}`}
+                  onClick={() => props.onStart(c.key)}
+                  onBlur={() => props.onStop(c.key)}
+                  onKeyDown={(e) => props.onKeyDown(c.key, e)}
+                >
+                  {capturing
+                    ? t('preferences.pressKeys')
+                    : value
+                      ? describeHotkey(value, isMac)
+                      : t('pluginUi.noHotkey')}
+                </button>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label={t('pluginUi.removeHotkey')}
+                  title={t('pluginUi.removeHotkey')}
+                  disabled={!value}
+                  onClick={() => props.onSet(c.key, '')}
+                >
+                  ×
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label={t('pluginUi.suggestedHotkey')}
+                  title={t('pluginUi.suggestedHotkey')}
+                  disabled={!custom}
+                  onClick={() => props.onSet(c.key, null)}
+                >
+                  ↺
+                </Button>
+              </div>
+              {props.errors[c.key] && (
+                <p className="text-xs text-destructive" role="alert">
+                  {props.errors[c.key]}
+                </p>
+              )}
+            </div>
+          </div>
+        )
+      })}
+    </>
   )
 }
 

@@ -1,4 +1,5 @@
 import { PLUGIN_API_VERSION } from '../../../shared/ipc'
+import type { Dispose, PluginApp, PluginCommand, PluginManifest } from '../../../shared/pluginApi'
 
 // The base class every community plugin extends (spec §15, plan M12a). Modelled on
 // Obsidian's, so its plugin authors feel at home:
@@ -12,18 +13,9 @@ import { PLUGIN_API_VERSION } from '../../../shared/ipc'
 // plugins need no onunload at all. Plugin code is user-trusted (it runs in the page with
 // full access); this class is about tidy loading and unloading, not security.
 
-// The `ra` object (the app as plugins see it). M12a step 2 adds the read API, commands,
-// panels, storage and the rest; within one apiVersion things are only added.
-export type PluginApp = {
-  readonly apiVersion: number
-  readonly appVersion: string
-}
-
-export type PluginManifest = {
-  readonly id: string
-  readonly name: string
-  readonly version: string
-}
+// `this.app` is the `ra` object (shared/pluginApi.ts): the app as plugins see it. Each
+// plugin gets its own, and everything registered through it is removed on unload too.
+export type { PluginApp, PluginManifest }
 
 // Clean-ups per plugin, kept outside the instance so a plugin can't lose or replace them.
 const cleanups = new WeakMap<Plugin, Array<() => void>>()
@@ -69,6 +61,16 @@ export class Plugin {
   registerInterval(id: number): number {
     this.register(() => window.clearInterval(id))
     return id
+  }
+
+  // Obsidian's names for two common calls: a Plugins-menu command, and a dispose function
+  // (e.g. from app.events.on) to run on unload.
+  addCommand(command: PluginCommand): Dispose {
+    return this.app.commands.register(command)
+  }
+
+  registerEvent(dispose: Dispose): void {
+    this.register(dispose)
   }
 }
 

@@ -651,6 +651,17 @@ export const es: Messages<En> = {
     restartOff: 'Reiniciar sin complementos',
     wait: 'Esperar'
   },
+  pluginUi: {
+    menu: 'Complementos',
+    resize: 'Cambiar el ancho del panel',
+    closePanel: 'Cerrar el panel',
+    askedBy: 'Lo pregunta el complemento {name}',
+    settings: 'Ajustes de los complementos',
+    hotkeys: 'Comandos de los complementos',
+    noHotkey: 'Sin atajo',
+    removeHotkey: 'Quitar el atajo',
+    suggestedHotkey: 'Usar la sugerencia del complemento'
+  },
   assistantMain: {
     noKey: 'No hay clave de API. Configura una en Configuración → Preferencias.',
     checkFailed: 'Falló la comprobación de la clave: {reason}',
