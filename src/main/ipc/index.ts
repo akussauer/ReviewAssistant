@@ -5,6 +5,7 @@ import {
   ActiveThemeIdSchema,
   CheckAllSchema,
   ColumnCreateSchema,
+  CommunityPluginsSchema,
   ColumnUpdateSchema,
   ConnectionInputSchema,
   ExportKindSchema,
@@ -16,6 +17,7 @@ import {
   NoInput,
   PathInput,
   PluginEnabledSchema,
+  PluginErrorReportSchema,
   ProviderSchema,
   RowCreateSchema,
   SearchBarSchema,
@@ -95,13 +97,15 @@ import {
   clearVault,
   deletePlugin,
   deleteTheme,
+  endRestrictedMode,
   openPluginsFolder,
   openThemesFolder,
-  pluginsList,
   setActiveTheme,
+  setCommunityPlugins,
   setPluginEnabled,
   themesState
 } from '../addons'
+import { logPluginError, pluginsState, runnablePlugins } from '../pluginHost'
 import {
   assistantStatus,
   attachDialog,
@@ -180,12 +184,16 @@ export function registerIpc({ dev }: { dev: boolean }): void {
   handle(IPC.themesChooseVault, NoInput, chooseVaultDialog)
   handle(IPC.themesClearVault, NoInput, clearVault)
   handle(IPC.themesOpenFolder, NoInput, openThemesFolder)
-  handle(IPC.pluginsList, NoInput, pluginsList)
+  handle(IPC.pluginsList, NoInput, pluginsState)
   handle(IPC.pluginsSetEnabled, PluginEnabledSchema, ({ folder, enabled }) =>
     setPluginEnabled(folder, enabled)
   )
+  handle(IPC.pluginsSetCommunity, CommunityPluginsSchema, setCommunityPlugins)
+  handle(IPC.pluginsEndRestricted, NoInput, endRestrictedMode)
   handle(IPC.pluginsDelete, FolderName, deletePlugin)
   handle(IPC.pluginsOpenFolder, NoInput, openPluginsFolder)
+  handle(IPC.pluginsRunnable, NoInput, runnablePlugins)
+  handle(IPC.pluginsReportError, PluginErrorReportSchema, logPluginError)
 
   // ---- Columns
   handle(IPC.columnsCreate, ColumnCreateSchema, (input) => createColumn(getDb(), input))

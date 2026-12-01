@@ -20,6 +20,7 @@ import {
   type ColumnExport,
   type MarkdownExportInput,
   type MarkdownSettings,
+  type PluginErrorReport,
   type SendInput,
   type Settings,
   type CellValue,
@@ -256,3 +257,14 @@ export const ThemeIdSchema = z
 export const ActiveThemeIdSchema = ThemeIdSchema.nullable()
 
 export const PluginEnabledSchema = z.object({ folder: FolderName, enabled: z.boolean() })
+
+export const CommunityPluginsSchema = z.boolean()
+
+// A plugin id: lowercase letters, digits, - and _ (it's the plugin://<id>/ host name).
+export const PluginIdSchema = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/, 'Not a plugin id')
+
+export const PluginErrorReportSchema = z.object({
+  id: PluginIdSchema,
+  phase: z.enum(['load', 'onload', 'onunload', 'runtime']),
+  message: z.string().max(10_000)
+}) satisfies z.ZodType<PluginErrorReport>

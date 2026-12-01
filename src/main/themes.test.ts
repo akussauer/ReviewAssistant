@@ -2,7 +2,6 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { listPlugins } from './plugins'
 import {
   installTheme,
   listThemes,
@@ -104,37 +103,5 @@ describe('themes', () => {
     const src = tempDir()
     write(join(src, 'x.css'), '.markdown-preview-view { color: red; }')
     expect(() => planThemeInstall(tempDir(), join(src, 'x.css'))).toThrow(/no theme colours/)
-  })
-})
-
-describe('plugins', () => {
-  it('lists plugin folders, flagging missing or invalid manifests', () => {
-    const dir = tempDir()
-    write(
-      join(dir, 'good', 'manifest.json'),
-      '{"id":"good","name":"Good plugin","version":"0.1.0","author":"Me","description":"Does things"}'
-    )
-    write(join(dir, 'broken', 'manifest.json'), '{"name":')
-    write(join(dir, 'partial', 'manifest.json'), '{"name":"No id"}')
-    mkdirSync(join(dir, 'empty'))
-    write(join(dir, 'stray.txt'), 'not a folder')
-    const list = listPlugins(dir, ['good', 'broken'])
-    expect(list).toEqual([
-      { folder: 'broken', name: 'broken', enabled: false, error: 'Invalid manifest' },
-      { folder: 'empty', name: 'empty', enabled: false, error: 'No manifest.json' },
-      {
-        folder: 'good',
-        name: 'Good plugin',
-        version: '0.1.0',
-        author: 'Me',
-        description: 'Does things',
-        enabled: true
-      },
-      { folder: 'partial', name: 'partial', enabled: false, error: 'Invalid manifest' }
-    ])
-  })
-
-  it('returns nothing when there is no Plugins folder', () => {
-    expect(listPlugins(join(tempDir(), 'missing'), [])).toEqual([])
   })
 })

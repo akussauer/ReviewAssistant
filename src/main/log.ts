@@ -10,9 +10,14 @@ type Level = 'info' | 'warn' | 'error'
 
 export type Logger = Record<Level, (message: string) => void>
 
-export function createLogger(dir: string, maxBytes = 5 * 1024 * 1024, files = 3): Logger {
+export function createLogger(
+  dir: string,
+  maxBytes = 5 * 1024 * 1024,
+  files = 3,
+  name = 'app.log'
+): Logger {
   mkdirSync(dir, { recursive: true })
-  const file = join(dir, 'app.log')
+  const file = join(dir, name)
 
   const rotate = (): void => {
     rmSync(`${file}.${files - 1}`, { force: true })

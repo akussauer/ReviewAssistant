@@ -2,9 +2,15 @@ import { app, shell } from 'electron'
 import { dialog } from './dialogs'
 import { mkdirSync } from 'fs'
 import { join } from 'path'
-import { IPC, type ActiveTheme, type PluginInfo, type ThemesState } from '../shared/ipc'
+import {
+  IPC,
+  type ActiveTheme,
+  type PluginInfo,
+  type PluginsState,
+  type ThemesState
+} from '../shared/ipc'
 import { log } from './log'
-import { listPlugins } from './plugins'
+import { endRestricted, pluginsRoot, pluginsState } from './pluginHost'
 import { config, liveWindow } from './review'
 import {
   installTheme,
@@ -17,11 +23,10 @@ import {
 } from './themes'
 import { t } from './i18n'
 
-// Settings > Plugins (spec §12.1): Obsidian themes and the placeholder plugin list.
+// Settings > Plugins (spec §12.1, §15): Obsidian themes and community plugins.
 // Every change is saved to config.json at once (the dialog has no Save button).
 
 const themesRoot = (): string => join(app.getPath('userData'), 'Themes')
-const pluginsRoot = (): string => join(app.getPath('userData'), 'Plugins')
 
 function themeDirs(): ThemeDirs {
   const vault = config.get().obsidianVault
@@ -156,28 +161,41 @@ async function openFolder(path: string): Promise<void> {
 export const openThemesFolder = (): Promise<void> => openFolder(themesRoot())
 export const openPluginsFolder = (): Promise<void> => openFolder(pluginsRoot())
 
-// ---- Plugins (placeholder: listed, never run)
-
-export const pluginsList = (): PluginInfo[] =>
-  listPlugins(pluginsRoot(), config.get().enabledPlugins)
+// ---- Community plugins (spec §15). These only change settings; the page's plugin host
+// then loads or unloads plugin code to match (it asks main for runnablePlugins()).
 
 function listedPlugin(folder: string): PluginInfo {
-  const plugin = pluginsList().find((p) => p.folder === folder)
+  const plugin = pluginsState().plugins.find((p) => p.folder === folder)
   if (!plugin) throw new Error(t('addons.pluginMissing'))
   return plugin
 }
 
-export function setPluginEnabled(folder: string, enabled: boolean): PluginInfo[] {
-  if (enabled && listedPlugin(folder).error) throw new Error(t('addons.pluginInvalid'))
+export function setPluginEnabled(folder: string, enabled: boolean): PluginsState {
+  const plugin = listedPlugin(folder)
+  if (enabled && plugin.error) throw new Error(plugin.error)
   const others = config.get().enabledPlugins.filter((f) => f !== folder)
   config.update({ enabledPlugins: enabled ? [...others, folder] : others })
-  return pluginsList()
+  log.info(`Plugin ${folder} ${enabled ? 'enabled' : 'disabled'}`)
+  return pluginsState()
 }
 
-export async function deletePlugin(folder: string): Promise<PluginInfo[]> {
+// The page shows the full-access warning before asking to turn this on.
+export function setCommunityPlugins(on: boolean): PluginsState {
+  config.update({ communityPlugins: on, ...(on ? { communityPluginsWarned: true } : {}) })
+  log.info(`Community plugins turned ${on ? 'on' : 'off'}`)
+  return pluginsState()
+}
+
+export function endRestrictedMode(): PluginsState {
+  endRestricted()
+  log.info('Restricted mode ended: plugins back on for this session')
+  return pluginsState()
+}
+
+export async function deletePlugin(folder: string): Promise<PluginsState> {
   listedPlugin(folder)
   await shell.trashItem(join(pluginsRoot(), folder))
   log.info(`Moved plugin ${folder} to the Recycle Bin`)
   config.update({ enabledPlugins: config.get().enabledPlugins.filter((f) => f !== folder) })
-  return pluginsList()
+  return pluginsState()
 }

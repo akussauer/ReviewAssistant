@@ -468,10 +468,23 @@ export const en = {
     deletePlugin: 'Delete plugin "{name}"?',
     recycleBin: 'Its folder is moved to the Recycle Bin.',
     backToDefault: 'The app switches back to the Default theme.',
-    none: 'No plugins installed. Plugins aren’t available yet; community plugins will be listed here.',
+    none: 'No plugins installed. Put a plugin’s folder in the plugins folder, then press Refresh.',
     author: 'Author',
     descriptionColumn: 'Description',
-    enabled: 'Enabled'
+    enabled: 'Enabled',
+    community: 'Community plugins',
+    communityHint: 'Off: no plugin code runs.',
+    restricted: 'Restricted mode: plugins are off for this session. Your settings are unchanged.',
+    endRestricted: 'Turn plugins back on',
+    warningTitle: 'Turn on community plugins?',
+    warningAccess:
+      'A plugin is ordinary code with the same access as Review Assistant: it can read and change your files and reviews, use the internet, and read your saved API key.',
+    warningTrust: 'Only install plugins from people you trust.',
+    warningRestricted:
+      'If a plugin makes the app freeze or crash, you’ll be offered to start with plugins off. Holding Shift while the app starts does the same.',
+    turnOn: 'Turn on',
+    failed: 'Error: {reason}',
+    running: 'Running'
   },
   // The assistant panel (spec §10).
   assistant: {
@@ -604,11 +617,32 @@ export const en = {
     notVault: 'Not an Obsidian vault',
     notVaultDetail: 'That folder has no .obsidian folder. Choose the vault folder itself.',
     pluginMissing: 'That plugin is not installed',
-    pluginInvalid: 'This plugin has no valid manifest',
     noThemeColours:
       'This file has no theme colours (CSS variables on body, .theme-light or .theme-dark).',
     noManifest: 'No manifest.json',
-    invalidManifest: 'Invalid manifest'
+    invalidManifest: 'Invalid manifest',
+    obsidianPlugin: 'This is an Obsidian plugin; it can’t run here',
+    badPluginId: 'Invalid id: use lowercase letters, digits, - and _',
+    needsNewerApp: 'Needs a newer Review Assistant',
+    needsOlderApp: 'Needs an older Review Assistant',
+    needsAppVersion: 'Needs Review Assistant {version} or newer',
+    mainMissing: '{file} is missing',
+    duplicateId: 'Another plugin uses the id "{id}"'
+  },
+  pluginHost: {
+    failed: 'Plugin "{name}": {reason}',
+    crashTitle: 'Start with plugins off?',
+    crashMessage: 'Review Assistant didn’t close properly last time while plugins were on.',
+    crashDetail:
+      'A plugin may have made it freeze or crash. Starting with plugins off doesn’t change your settings; you can turn them back on in Settings > Plugins.',
+    startOff: 'Start with plugins off',
+    startNormally: 'Start normally',
+    frozenTitle: 'Review Assistant isn’t responding',
+    frozenMessage: 'A plugin may be stuck.',
+    frozenDetail:
+      'Restart with plugins off? Your work is already saved, except text you were typing in the last few seconds.',
+    restartOff: 'Restart with plugins off',
+    wait: 'Wait'
   },
   // The assistant, as main reports it (spec §10).
   assistantMain: {

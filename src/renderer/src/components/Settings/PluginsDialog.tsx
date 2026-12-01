@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import type { PluginInfo, ThemesState } from '../../../../shared/ipc'
+import type { PluginInfo, PluginsState, ThemesState } from '../../../../shared/ipc'
+import { syncPlugins, usePluginHost } from '../../plugins'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -22,9 +23,9 @@ import {
 import { Label } from '../ui/label'
 import { useT } from '../../lib/i18n'
 
-// Settings > Plugins (spec §12.1): the Obsidian theme, and the list of installed plugins
-// (a placeholder: no plugin code runs yet). Every change applies and is saved at once, so
-// there's only a Close button. Light/Dark/System stays in Preferences.
+// Settings > Plugins (spec §12.1, §15): the Obsidian theme, and community plugins. Every
+// change applies and is saved at once (plugins load or unload straight away), so there's
+// only a Close button. Light/Dark/System stays in Preferences.
 
 const reason = (err: unknown): string =>
   String(err instanceof Error ? err.message : err).replace(/^.*Error: /, '')
@@ -36,7 +37,8 @@ type Deleting =
 
 export function PluginsDialog({ onClose }: { onClose: () => void }): React.JSX.Element {
   const [themes, setThemes] = useState<ThemesState | null>(null)
-  const [plugins, setPlugins] = useState<PluginInfo[] | null>(null)
+  const [plugins, setPluginsState] = useState<PluginsState | null>(null)
+  const [warning, setWarning] = useState(false)
   const [deleting, setDeleting] = useState<Deleting | null>(null)
   const [error, setError] = useState<string | null>(null)
   const t = useT()
@@ -47,12 +49,21 @@ export function PluginsDialog({ onClose }: { onClose: () => void }): React.JSX.E
     setError(null)
     request.then((value) => value !== null && apply(value)).catch((err) => setError(reason(err)))
   }
+  // Every plugin change is followed by the page's plugin host catching up.
+  const setPlugins = (state: PluginsState): void => {
+    setPluginsState(state)
+    void syncPlugins()
+  }
   const refreshPlugins = (): void => run(window.api.plugins.list(), setPlugins)
+  const setCommunity = (on: boolean): void => {
+    if (on && !plugins?.warned) setWarning(true)
+    else run(window.api.plugins.setCommunity(on), setPlugins)
+  }
 
   useEffect(() => {
     const failed = (err: unknown): void => setError(reason(err))
     window.api.themes.list().then(setThemes).catch(failed)
-    window.api.plugins.list().then(setPlugins).catch(failed)
+    window.api.plugins.list().then(setPluginsState).catch(failed)
   }, [])
 
   const active = themes?.themes.find((x) => x.id === themes.activeId)
@@ -172,13 +183,40 @@ export function PluginsDialog({ onClose }: { onClose: () => void }): React.JSX.E
             </div>
           </div>
           {plugins && (
-            <PluginTable
-              plugins={plugins}
-              onToggle={(p, enabled) =>
-                run(window.api.plugins.setEnabled(p.folder, enabled), setPlugins)
-              }
-              onDelete={(p) => setDeleting({ kind: 'plugin', folder: p.folder, name: p.name })}
-            />
+            <>
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={plugins.community}
+                  onChange={(e) => setCommunity(e.target.checked)}
+                />
+                <span className="font-medium">{t('plugins.community')}</span>
+                <span className="text-muted-foreground">{t('plugins.communityHint')}</span>
+              </label>
+              {plugins.restricted && plugins.community && (
+                <div
+                  role="status"
+                  className="flex flex-wrap items-center gap-2 rounded-md border border-amber-500/50 bg-amber-500/10 px-3 py-2 text-sm"
+                >
+                  <span className="flex-1">{t('plugins.restricted')}</span>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => run(window.api.plugins.endRestricted(), setPlugins)}
+                  >
+                    {t('plugins.endRestricted')}
+                  </Button>
+                </div>
+              )}
+              <PluginTable
+                plugins={plugins.plugins}
+                active={plugins.community && !plugins.restricted}
+                onToggle={(p, enabled) =>
+                  run(window.api.plugins.setEnabled(p.folder, enabled), setPlugins)
+                }
+                onDelete={(p) => setDeleting({ kind: 'plugin', folder: p.folder, name: p.name })}
+              />
+            </>
           )}
         </section>
 
@@ -192,6 +230,27 @@ export function PluginsDialog({ onClose }: { onClose: () => void }): React.JSX.E
           <Button onClick={onClose}>{t('common.close')}</Button>
         </DialogFooter>
       </DialogContent>
+
+      <AlertDialog open={warning} onOpenChange={setWarning}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t('plugins.warningTitle')}</AlertDialogTitle>
+            <AlertDialogDescription className="grid gap-2">
+              <span>{t('plugins.warningAccess')}</span>
+              <span>{t('plugins.warningTrust')}</span>
+              <span>{t('plugins.warningRestricted')}</span>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => run(window.api.plugins.setCommunity(true), setPlugins)}
+            >
+              {t('plugins.turnOn')}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <AlertDialog open={deleting !== null} onOpenChange={(open) => !open && setDeleting(null)}>
         <AlertDialogContent>
@@ -218,10 +277,13 @@ export function PluginsDialog({ onClose }: { onClose: () => void }): React.JSX.E
 
 function PluginTable(props: {
   plugins: PluginInfo[]
+  active: boolean // community plugins on and not restricted: enabled plugins run
   onToggle(plugin: PluginInfo, enabled: boolean): void
   onDelete(plugin: PluginInfo): void
 }): React.JSX.Element {
   const t = useT()
+  const loaded = usePluginHost((s) => s.loaded)
+  const errors = usePluginHost((s) => s.errors)
   if (props.plugins.length === 0) {
     return (
       <p className="rounded-md border border-dashed p-4 text-center text-sm text-muted-foreground">
@@ -254,6 +316,11 @@ function PluginTable(props: {
                 ) : (
                   (p.description ?? '')
                 )}
+                {p.id && errors[p.id] && (
+                  <span className="mt-1 block text-destructive">
+                    {t('plugins.failed', { reason: errors[p.id] })}
+                  </span>
+                )}
               </td>
               <td className="px-3 py-2">
                 <input
@@ -263,6 +330,9 @@ function PluginTable(props: {
                   disabled={p.error !== undefined}
                   onChange={(e) => props.onToggle(p, e.target.checked)}
                 />
+                {props.active && p.enabled && p.id && loaded.includes(p.id) && (
+                  <span className="ml-2 text-xs text-muted-foreground">{t('plugins.running')}</span>
+                )}
               </td>
               <td className="px-3 py-2 text-right">
                 <Button size="xs" variant="ghost" onClick={() => props.onDelete(p)}>

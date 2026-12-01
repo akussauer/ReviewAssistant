@@ -31,6 +31,8 @@ const ConfigSchema = z.object({
   activeTheme: z.string().nullable(), // a ThemeInfo id; null = Default
   obsidianVault: z.string().nullable(),
   enabledPlugins: z.array(z.string()), // folder names in <userData>/Plugins
+  communityPlugins: z.boolean(), // spec §15: no plugin code runs while off (the default)
+  communityPluginsWarned: z.boolean(), // the full-access warning was accepted once
   // The provider's model list (Preferences > Assistant), so it isn't fetched every time.
   modelCache: z
     .object({
@@ -63,6 +65,8 @@ export const DEFAULT_CONFIG: Config = {
   activeTheme: null,
   obsidianVault: null,
   enabledPlugins: [],
+  communityPlugins: false,
+  communityPluginsWarned: false,
   modelCache: null,
   mcpToken: null,
   showSearchBar: false

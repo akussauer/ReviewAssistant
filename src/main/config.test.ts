@@ -23,6 +23,15 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+describe('mergeWithDefaults, community plugins', () => {
+  it('keeps plugins off for a config from before plugins could run', () => {
+    const merged = mergeWithDefaults({ enabledPlugins: ['word-count'] })
+    expect(merged.enabledPlugins).toEqual(['word-count'])
+    expect(merged.communityPlugins).toBe(false)
+    expect(merged.communityPluginsWarned).toBe(false)
+  })
+})
+
 describe('mergeWithDefaults', () => {
   it('keeps valid fields and fills the rest from defaults', () => {
     const merged = mergeWithDefaults({

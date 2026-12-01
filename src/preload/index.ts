@@ -118,8 +118,12 @@ const api: Api = {
   plugins: {
     list: () => invoke(IPC.pluginsList),
     setEnabled: (folder, enabled) => invoke(IPC.pluginsSetEnabled, { folder, enabled }),
+    setCommunity: (on) => invoke(IPC.pluginsSetCommunity, on),
+    endRestricted: () => invoke(IPC.pluginsEndRestricted),
     delete: (folder) => invoke(IPC.pluginsDelete, folder),
-    openFolder: () => invoke(IPC.pluginsOpenFolder)
+    openFolder: () => invoke(IPC.pluginsOpenFolder),
+    runnable: () => invoke(IPC.pluginsRunnable),
+    reportError: (report) => invoke(IPC.pluginsReportError, report)
   },
   columns: {
     create: (input) => invoke(IPC.columnsCreate, input),

@@ -59,6 +59,7 @@ export type ReviewState = {
   dismissNotice(): void
   reportError(what: string, err: unknown): void // log it and show it in the status bar
   showInfo(text: string, path?: string): void
+  showError(text: string): void // already in the UI language
   // After saving Preferences, or while previewing them (not saved).
   setSettings(settings: Settings): void
   setThemeName(name: string | null): void
@@ -335,6 +336,9 @@ export function createReviewStore(api: Api): ReviewStore {
 
       showInfo(text, path) {
         notify({ kind: 'info', text, path })
+      },
+      showError(text) {
+        notify({ kind: 'error', text })
       },
 
       setSettings(settings) {

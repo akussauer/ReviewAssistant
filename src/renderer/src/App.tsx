@@ -26,6 +26,7 @@ import { flushTextEdits } from './lib/pendingEdits'
 import { toggleSearchBar } from './lib/searchBar'
 import { Welcome } from './components/Welcome/Welcome'
 import { assistantStore, reviewStore, useReview } from './store'
+import { startPlugins } from './plugins'
 import type { Tab } from '../../shared/ipc'
 
 const dialogOpen = (): boolean =>
@@ -248,6 +249,8 @@ function App(): React.JSX.Element | null {
   }, [])
   // The assistant's status and streamed replies (main pushes both).
   useEffect(() => assistantStore.getState().init(), [])
+  // Community plugins (spec §15): none run unless they're switched on in Settings > Plugins.
+  useEffect(() => startPlugins(), [])
   // Chats belong to the open file: start afresh when another one opens.
   useEffect(() => {
     if (file !== undefined) assistantStore.getState().resetForFile(file?.generation)

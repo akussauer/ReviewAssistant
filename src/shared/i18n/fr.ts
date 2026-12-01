@@ -481,10 +481,24 @@ export const fr: Messages<En> = {
     deletePlugin: 'Supprimer le plugin « {name} » ?',
     recycleBin: 'Son dossier est déplacé dans la Corbeille.',
     backToDefault: 'L’application revient au thème par défaut.',
-    none: 'Aucun plugin installé. Les plugins ne sont pas encore disponibles ; les plugins de la communauté apparaîtront ici.',
+    none: 'Aucun plugin installé. Placez le dossier d’un plugin dans le dossier des plugins, puis cliquez sur Actualiser.',
     author: 'Auteur',
     descriptionColumn: 'Description',
-    enabled: 'Activé'
+    enabled: 'Activé',
+    community: 'Plugins de la communauté',
+    communityHint: 'Désactivé : aucun code de plugin ne s’exécute.',
+    restricted:
+      'Mode restreint : les plugins sont désactivés pour cette session. Vos paramètres ne changent pas.',
+    endRestricted: 'Réactiver les plugins',
+    warningTitle: 'Activer les plugins de la communauté ?',
+    warningAccess:
+      'Un plugin est du code ordinaire avec les mêmes droits que Review Assistant : il peut lire et modifier vos fichiers et vos revues, utiliser Internet et lire votre clé API enregistrée.',
+    warningTrust: 'N’installez que des plugins de personnes en qui vous avez confiance.',
+    warningRestricted:
+      'Si un plugin fait geler ou planter l’application, il vous sera proposé de démarrer sans plugins. Maintenir la touche Maj au démarrage de l’application fait de même.',
+    turnOn: 'Activer',
+    failed: 'Erreur : {reason}',
+    running: 'En cours'
   },
   assistant: {
     thisTab: { one: 'Cet onglet ({count} ligne)', other: 'Cet onglet ({count} lignes)' },
@@ -617,11 +631,33 @@ export const fr: Messages<En> = {
     notVaultDetail:
       'Ce dossier ne contient pas de dossier .obsidian. Choisissez le dossier du coffre lui-même.',
     pluginMissing: 'Ce plugin n’est pas installé',
-    pluginInvalid: 'Ce plugin n’a pas de manifeste valide',
     noThemeColours:
       'Ce fichier ne contient aucune couleur de thème (variables CSS sur body, .theme-light ou .theme-dark).',
     noManifest: 'Pas de manifest.json',
-    invalidManifest: 'Manifeste non valide'
+    invalidManifest: 'Manifeste non valide',
+    obsidianPlugin: 'C’est un plugin Obsidian ; il ne peut pas fonctionner ici',
+    badPluginId: 'Identifiant non valide : utilisez des minuscules, des chiffres, - et _',
+    needsNewerApp: 'Nécessite une version plus récente de Review Assistant',
+    needsOlderApp: 'Nécessite une version plus ancienne de Review Assistant',
+    needsAppVersion: 'Nécessite Review Assistant {version} ou plus récent',
+    mainMissing: '{file} est introuvable',
+    duplicateId: 'Un autre plugin utilise l’identifiant « {id} »'
+  },
+  pluginHost: {
+    failed: 'Plugin « {name} » : {reason}',
+    crashTitle: 'Démarrer sans plugins ?',
+    crashMessage:
+      'Review Assistant ne s’est pas fermé correctement la dernière fois alors que des plugins étaient activés.',
+    crashDetail:
+      'Un plugin l’a peut-être fait geler ou planter. Démarrer sans plugins ne modifie pas vos paramètres ; vous pouvez les réactiver dans Paramètres > Plugins.',
+    startOff: 'Démarrer sans plugins',
+    startNormally: 'Démarrer normalement',
+    frozenTitle: 'Review Assistant ne répond pas',
+    frozenMessage: 'Un plugin est peut-être bloqué.',
+    frozenDetail:
+      'Redémarrer sans plugins ? Votre travail est déjà enregistré, sauf le texte saisi ces dernières secondes.',
+    restartOff: 'Redémarrer sans plugins',
+    wait: 'Attendre'
   },
   assistantMain: {
     noKey: 'Aucune clé d’API. Définissez-en une dans Paramètres → Préférences.',
