@@ -89,6 +89,13 @@ describe('captureHotkey', () => {
     ).toMatchObject({ message: 'Already used by New row' })
   })
 
+  it('refuses a key a plugin command has, naming the command', () => {
+    const taken = [{ accelerator: 'CmdOrCtrl+Alt+W', name: 'Word count: Count' }]
+    expect(
+      captureHotkey(press('KeyW', { ctrlKey: true, altKey: true }), {}, false, undefined, taken)
+    ).toMatchObject({ message: 'Already used by Word count: Count' })
+  })
+
   it('shows CmdOrCtrl as Ctrl or Cmd', () => {
     expect(describeHotkey('CmdOrCtrl+Shift+S')).toBe('Ctrl+Shift+S')
     expect(describeHotkey('CmdOrCtrl+Shift+S', true)).toBe('Cmd+Shift+S')

@@ -53,6 +53,25 @@ export const IPC = {
   pluginsSetEnabled: 'plugins:set-enabled',
   pluginsDelete: 'plugins:delete',
   pluginsOpenFolder: 'plugins:open-folder',
+  pluginsSetCommunity: 'plugins:set-community',
+  pluginsEndRestricted: 'plugins:end-restricted',
+  pluginsRunnable: 'plugins:runnable',
+  pluginsReportError: 'plugins:report-error',
+  // The plugin API's main-side half (spec §15): only for plugins running now.
+  pluginLoadData: 'plugin-api:load-data',
+  pluginSaveData: 'plugin-api:save-data',
+  pluginFileGet: 'plugin-api:file-get',
+  pluginFileSet: 'plugin-api:file-set',
+  pluginFileDelete: 'plugin-api:file-delete',
+  pluginFileKeys: 'plugin-api:file-keys',
+  pluginRequest: 'plugin-api:request',
+  pluginFsRead: 'plugin-api:fs-read',
+  pluginFsWrite: 'plugin-api:fs-write',
+  pluginFsList: 'plugin-api:fs-list',
+  pluginFsExists: 'plugin-api:fs-exists',
+  pluginFsMkdir: 'plugin-api:fs-mkdir',
+  pluginOpenDialog: 'plugin-api:open-dialog',
+  pluginSaveDialog: 'plugin-api:save-dialog',
   assistantStatus: 'assistant:status',
   assistantRecheck: 'assistant:recheck',
   assistantTest: 'assistant:test',
@@ -204,6 +223,9 @@ export type TabView = {
   sort?: SortSpec | null
   search?: string
   filters?: Record<string, string>
+  // The plugin panel open in this tab ("<plugin id>/<panel id>"; spec §15) and its width.
+  pluginPanel?: string | null
+  pluginPanelWidth?: number
   [key: string]: unknown
 }
 
@@ -468,6 +490,9 @@ export type Settings = {
   searchHighlightColour: string // e.g. #FFD400
   searchHighlightOverride: boolean
   hotkeys: Record<HotkeyName, string>
+  // Plugin commands' hotkeys (spec §15), by "<plugin id>:<command id>". '' = none, even if
+  // the plugin suggests one; a command not listed uses its suggestion while that's free.
+  pluginHotkeys: Record<string, string>
   assistant: AssistantSettings
   // Settings > Preferences > Connect to Claude Desktop (spec §10.1): the local pipe that the
   // Claude Desktop extension reads the open review through. Off by default.
@@ -490,6 +515,7 @@ export const DEFAULT_SETTINGS: Settings = {
     saveAs: 'CmdOrCtrl+Shift+S',
     toggleAssistant: 'CmdOrCtrl+Shift+A'
   },
+  pluginHotkeys: {},
   assistant: {
     provider: 'openrouter',
     baseUrl: '',
@@ -564,15 +590,73 @@ export type ThemesState = {
 // variables only (see main/obsidianTheme.ts). null = Default.
 export type ActiveTheme = { id: string; name: string; css: string } | null
 
-// A folder in <userData>/Plugins. A placeholder for future plugins: no plugin code runs.
+// The plugin API versions this app can run (plan M12). Within one version things are only
+// added; a breaking change bumps it.
+export const PLUGIN_API_VERSION = 1
+export const SUPPORTED_PLUGIN_API_VERSIONS: readonly number[] = [1]
+
+// A folder in <userData>/Plugins (spec §15).
 export type PluginInfo = {
   folder: string
+  id?: string // from the manifest; also the plugin://<id>/ address
   name: string
   version?: string
   author?: string
   description?: string
   enabled: boolean
-  error?: string // e.g. "No manifest.json": listed, can be deleted, can't be enabled
+  // Why it can't run, in the UI language (e.g. "This is an Obsidian plugin"): listed, can
+  // be deleted, can't be enabled.
+  error?: string
+}
+
+export type PluginsState = {
+  community: boolean // Settings > Plugins > Community plugins (off by default)
+  warned: boolean // the full-access warning has been accepted once
+  restricted: boolean // Restricted mode: no plugin runs this session (config unchanged)
+  plugins: PluginInfo[]
+}
+
+// A plugin the page should run now (community plugins on, not restricted, enabled, valid).
+export type RunnablePlugin = {
+  id: string
+  folder: string
+  name: string
+  version: string
+  entry: string // e.g. plugin://word-count/main.js
+}
+
+// A plugin's code threw. phase: where (onload, onunload, or later from its own code).
+export type PluginErrorReport = {
+  id: string
+  phase: 'load' | 'onload' | 'onunload' | 'runtime'
+  message: string
+}
+
+// ---- The plugin API's main-side half (spec §15; shared/pluginApi.ts has the plugin's view)
+
+export type PluginRequestInput = {
+  url: string // http:// or https://
+  method?: string // default GET
+  headers?: Record<string, string>
+  body?: string | Uint8Array
+}
+export type PluginRequestResult = {
+  status: number
+  headers: Record<string, string>
+  bytes: Uint8Array
+}
+export type PluginFsEntry = { name: string; kind: 'file' | 'folder' | 'other' }
+export type PluginFileFilter = { name: string; extensions: string[] }
+export type PluginOpenDialogInput = {
+  title?: string
+  filters?: PluginFileFilter[]
+  multiple?: boolean
+  folders?: boolean // pick folders instead of files
+}
+export type PluginSaveDialogInput = {
+  title?: string
+  defaultPath?: string
+  filters?: PluginFileFilter[]
 }
 
 export type Unsubscribe = () => void
@@ -662,11 +746,17 @@ export type Api = {
     openFolder(): Promise<void>
     onActiveChange(cb: (theme: ActiveTheme) => void): Unsubscribe
   }
+  // Settings > Plugins: community plugins (spec §15). Changes here don't run or stop any
+  // plugin code by themselves: the page's plugin host does that (renderer/src/plugins).
   plugins: {
-    list(): Promise<PluginInfo[]>
-    setEnabled(folder: string, enabled: boolean): Promise<PluginInfo[]>
-    delete(folder: string): Promise<PluginInfo[]> // to the Recycle Bin
+    list(): Promise<PluginsState>
+    setEnabled(folder: string, enabled: boolean): Promise<PluginsState>
+    setCommunity(on: boolean): Promise<PluginsState> // on = the warning was accepted
+    endRestricted(): Promise<PluginsState> // turn plugins back on for this session
+    delete(folder: string): Promise<PluginsState> // to the Recycle Bin
     openFolder(): Promise<void>
+    runnable(): Promise<RunnablePlugin[]>
+    reportError(report: PluginErrorReport): Promise<void>
   }
   columns: {
     create(input: ColumnCreateInput): Promise<Column[]>
@@ -712,6 +802,25 @@ export type Api = {
     send(input: SendInput): Promise<SendResult>
     stop(tabId: number): Promise<void>
     onChunk(cb: (chunk: AssistantChunk) => void): Unsubscribe
+  }
+  // What plugins reach through main (spec §15). Every call names the plugin; main refuses
+  // plugins that aren't running. `generation` (FileInfo.generation) makes main refuse a
+  // call meant for a file that has since been closed.
+  pluginApi: {
+    loadData(id: string): Promise<unknown> // null = nothing saved
+    saveData(id: string, data: unknown): Promise<void>
+    fileGet(id: string, key: string, generation: number): Promise<unknown> // undefined = none
+    fileSet(id: string, key: string, value: unknown, generation: number): Promise<void>
+    fileDelete(id: string, key: string, generation: number): Promise<void>
+    fileKeys(id: string, generation: number): Promise<string[]>
+    request(id: string, input: PluginRequestInput): Promise<PluginRequestResult>
+    fsRead(id: string, path: string): Promise<Uint8Array>
+    fsWrite(id: string, path: string, data: Uint8Array): Promise<void>
+    fsList(id: string, path: string): Promise<PluginFsEntry[]>
+    fsExists(id: string, path: string): Promise<boolean>
+    fsMkdir(id: string, path: string): Promise<void>
+    openDialog(id: string, input: PluginOpenDialogInput): Promise<string[] | null>
+    saveDialog(id: string, input: PluginSaveDialogInput): Promise<string | null>
   }
   // Claude Desktop connection: turned on with the claudeDesktop setting.
   claudeDesktop: {

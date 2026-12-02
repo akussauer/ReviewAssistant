@@ -28,7 +28,16 @@ describe('migrations', () => {
       .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
       .pluck()
       .all()
-    expect(tables).toEqual(['columns', 'messages', 'meta', 'rows', 'synthesis', 'tab_rows', 'tabs'])
+    expect(tables).toEqual([
+      'columns',
+      'messages',
+      'meta',
+      'plugin_data',
+      'rows',
+      'synthesis',
+      'tab_rows',
+      'tabs'
+    ])
     runMigrations(db) // running again is a no-op
     expect(schemaVersion(db)).toBe(SCHEMA_VERSION)
   })

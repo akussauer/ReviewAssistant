@@ -40,6 +40,16 @@ import { recheck } from './assistant'
 import { applyClaudeDesktop, stopClaudeDesktop } from './claudeDesktop'
 import { applyTheme } from './settings'
 import { applyMenu, initialTitleBarOverlay } from './titleBar'
+import {
+  decideRestricted,
+  registerPluginScheme,
+  servePlugins,
+  stopPlugins,
+  watchForFreezes
+} from './pluginHost'
+
+// plugin://<id>/ for community plugins (spec §15); must be declared before 'ready'.
+registerPluginScheme()
 
 // Rebuilt whenever the Recent list, the open file or the settings change, so Open Recent,
 // the items that need a file, and the Save As hotkey stay current.
@@ -113,6 +123,7 @@ function createWindow(): void {
   })
 
   attachWindow(mainWindow, refreshMenu)
+  watchForFreezes(mainWindow)
   // The theme changed (Preferences, or the system's while on "System"): tell the page.
   const themeChanged = (): void =>
     mainWindow.webContents.send(IPC.themeChanged, nativeTheme.shouldUseDarkColors)
@@ -202,6 +213,9 @@ app.whenReady().then(() => {
   // import.meta.env.DEV is true only under `npm run dev`; a built app, even unpackaged,
   // never gets the dev-only channels.
   registerIpc({ dev: import.meta.env.DEV })
+  servePlugins()
+  // Plugins were on when the app last froze or crashed: offer to start with them off.
+  decideRestricted()
 
   // Default open or close DevTools by F12 in development
   // and ignore CommandOrControl + R in production.
@@ -229,6 +243,7 @@ app.whenReady().then(() => {
 // Close the review cleanly so SQLite finishes any write and removes its journal file.
 app.on('will-quit', () => {
   stopClaudeDesktop()
+  stopPlugins() // a clean quit: no Restricted mode offer next time
   closeReview()
 })
 

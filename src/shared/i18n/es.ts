@@ -473,10 +473,24 @@ export const es: Messages<En> = {
     deletePlugin: '¿Eliminar el complemento «{name}»?',
     recycleBin: 'Su carpeta se mueve a la Papelera de reciclaje.',
     backToDefault: 'La aplicación vuelve al tema predeterminado.',
-    none: 'No hay complementos instalados. Los complementos aún no están disponibles; los de la comunidad aparecerán aquí.',
+    none: 'No hay complementos instalados. Coloque la carpeta de un complemento en la carpeta de complementos y pulse Actualizar.',
     author: 'Autor',
     descriptionColumn: 'Descripción',
-    enabled: 'Activado'
+    enabled: 'Activado',
+    community: 'Complementos de la comunidad',
+    communityHint: 'Desactivado: no se ejecuta código de complementos.',
+    restricted:
+      'Modo restringido: los complementos están desactivados en esta sesión. Su configuración no cambia.',
+    endRestricted: 'Volver a activar los complementos',
+    warningTitle: '¿Activar los complementos de la comunidad?',
+    warningAccess:
+      'Un complemento es código normal con los mismos permisos que Review Assistant: puede leer y cambiar sus archivos y revisiones, usar Internet y leer su clave de API guardada.',
+    warningTrust: 'Instale solo complementos de personas de confianza.',
+    warningRestricted:
+      'Si un complemento hace que la aplicación se congele o se cierre, se le ofrecerá iniciarla sin complementos. Mantener pulsada la tecla Mayús al iniciar la aplicación hace lo mismo.',
+    turnOn: 'Activar',
+    failed: 'Error: {reason}',
+    running: 'En ejecución'
   },
   assistant: {
     thisTab: { one: 'Esta pestaña ({count} fila)', other: 'Esta pestaña ({count} filas)' },
@@ -609,11 +623,44 @@ export const es: Messages<En> = {
     notVaultDetail:
       'Esa carpeta no tiene una carpeta .obsidian. Elige la carpeta del almacén en sí.',
     pluginMissing: 'Ese complemento no está instalado',
-    pluginInvalid: 'Este complemento no tiene un manifiesto válido',
     noThemeColours:
       'Este archivo no tiene colores de tema (variables CSS en body, .theme-light o .theme-dark).',
     noManifest: 'Sin manifest.json',
-    invalidManifest: 'Manifiesto no válido'
+    invalidManifest: 'Manifiesto no válido',
+    obsidianPlugin: 'Es un complemento de Obsidian; no puede funcionar aquí',
+    badPluginId: 'Id. no válido: use minúsculas, dígitos, - y _',
+    needsNewerApp: 'Necesita una versión más reciente de Review Assistant',
+    needsOlderApp: 'Necesita una versión anterior de Review Assistant',
+    needsAppVersion: 'Necesita Review Assistant {version} o posterior',
+    mainMissing: 'Falta {file}',
+    duplicateId: 'Otro complemento usa el id. «{id}»'
+  },
+  pluginHost: {
+    failed: 'Complemento «{name}»: {reason}',
+    crashTitle: '¿Iniciar sin complementos?',
+    crashMessage:
+      'Review Assistant no se cerró correctamente la última vez mientras había complementos activados.',
+    crashDetail:
+      'Puede que un complemento lo congelara o cerrara. Iniciar sin complementos no cambia su configuración; puede volver a activarlos en Configuración > Complementos.',
+    startOff: 'Iniciar sin complementos',
+    startNormally: 'Iniciar normalmente',
+    frozenTitle: 'Review Assistant no responde',
+    frozenMessage: 'Puede que un complemento esté bloqueado.',
+    frozenDetail:
+      '¿Reiniciar sin complementos? Su trabajo ya está guardado, salvo el texto escrito en los últimos segundos.',
+    restartOff: 'Reiniciar sin complementos',
+    wait: 'Esperar'
+  },
+  pluginUi: {
+    menu: 'Complementos',
+    resize: 'Cambiar el ancho del panel',
+    closePanel: 'Cerrar el panel',
+    askedBy: 'Lo pregunta el complemento {name}',
+    settings: 'Ajustes de los complementos',
+    hotkeys: 'Comandos de los complementos',
+    noHotkey: 'Sin atajo',
+    removeHotkey: 'Quitar el atajo',
+    suggestedHotkey: 'Usar la sugerencia del complemento'
   },
   assistantMain: {
     noKey: 'No hay clave de API. Configura una en Configuración → Preferencias.',

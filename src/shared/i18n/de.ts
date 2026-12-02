@@ -474,10 +474,24 @@ export const de: Messages<En> = {
     deletePlugin: 'Plugin „{name}“ löschen?',
     recycleBin: 'Sein Ordner wird in den Papierkorb verschoben.',
     backToDefault: 'Die App wechselt zurück zum Standard-Design.',
-    none: 'Keine Plugins installiert. Plugins gibt es noch nicht; Community-Plugins werden hier aufgelistet.',
+    none: 'Keine Plugins installiert. Legen Sie den Ordner eines Plugins in den Plugin-Ordner und klicken Sie auf Aktualisieren.',
     author: 'Autor',
     descriptionColumn: 'Beschreibung',
-    enabled: 'Aktiviert'
+    enabled: 'Aktiviert',
+    community: 'Community-Plugins',
+    communityHint: 'Aus: Es wird kein Plugin-Code ausgeführt.',
+    restricted:
+      'Eingeschränkter Modus: Plugins sind für diese Sitzung aus. Ihre Einstellungen bleiben unverändert.',
+    endRestricted: 'Plugins wieder einschalten',
+    warningTitle: 'Community-Plugins einschalten?',
+    warningAccess:
+      'Ein Plugin ist gewöhnlicher Code mit denselben Rechten wie Review Assistant: Es kann Ihre Dateien und Reviews lesen und ändern, das Internet nutzen und Ihren gespeicherten API-Schlüssel lesen.',
+    warningTrust: 'Installieren Sie nur Plugins von Personen, denen Sie vertrauen.',
+    warningRestricted:
+      'Wenn ein Plugin die App einfrieren oder abstürzen lässt, wird Ihnen angeboten, ohne Plugins zu starten. Dasselbe erreichen Sie, wenn Sie beim Start der App die Umschalttaste gedrückt halten.',
+    turnOn: 'Einschalten',
+    failed: 'Fehler: {reason}',
+    running: 'Läuft'
   },
   assistant: {
     thisTab: { one: 'Dieser Tab ({count} Zeile)', other: 'Dieser Tab ({count} Zeilen)' },
@@ -610,11 +624,44 @@ export const de: Messages<En> = {
     notVaultDetail:
       'Dieser Ordner hat keinen .obsidian-Ordner. Wählen Sie den Vault-Ordner selbst.',
     pluginMissing: 'Dieses Plugin ist nicht installiert',
-    pluginInvalid: 'Dieses Plugin hat kein gültiges Manifest',
     noThemeColours:
       'Diese Datei enthält keine Designfarben (CSS-Variablen auf body, .theme-light oder .theme-dark).',
     noManifest: 'Keine manifest.json',
-    invalidManifest: 'Ungültiges Manifest'
+    invalidManifest: 'Ungültiges Manifest',
+    obsidianPlugin: 'Dies ist ein Obsidian-Plugin; es kann hier nicht laufen',
+    badPluginId: 'Ungültige ID: Kleinbuchstaben, Ziffern, - und _ verwenden',
+    needsNewerApp: 'Benötigt eine neuere Version von Review Assistant',
+    needsOlderApp: 'Benötigt eine ältere Version von Review Assistant',
+    needsAppVersion: 'Benötigt Review Assistant {version} oder neuer',
+    mainMissing: '{file} fehlt',
+    duplicateId: 'Ein anderes Plugin verwendet die ID „{id}“'
+  },
+  pluginHost: {
+    failed: 'Plugin „{name}“: {reason}',
+    crashTitle: 'Ohne Plugins starten?',
+    crashMessage:
+      'Review Assistant wurde beim letzten Mal mit eingeschalteten Plugins nicht richtig beendet.',
+    crashDetail:
+      'Möglicherweise hat ein Plugin die App einfrieren oder abstürzen lassen. Ein Start ohne Plugins ändert Ihre Einstellungen nicht; Sie können sie unter Einstellungen > Plugins wieder einschalten.',
+    startOff: 'Ohne Plugins starten',
+    startNormally: 'Normal starten',
+    frozenTitle: 'Review Assistant reagiert nicht',
+    frozenMessage: 'Möglicherweise hängt ein Plugin.',
+    frozenDetail:
+      'Ohne Plugins neu starten? Ihre Arbeit ist bereits gespeichert, außer Text, den Sie in den letzten Sekunden eingegeben haben.',
+    restartOff: 'Ohne Plugins neu starten',
+    wait: 'Warten'
+  },
+  pluginUi: {
+    menu: 'Plugins',
+    resize: 'Bereich in der Breite ändern',
+    closePanel: 'Bereich schließen',
+    askedBy: 'Gefragt vom Plugin {name}',
+    settings: 'Plugin-Einstellungen',
+    hotkeys: 'Plugin-Befehle',
+    noHotkey: 'Kein Tastenkürzel',
+    removeHotkey: 'Tastenkürzel entfernen',
+    suggestedHotkey: 'Vorschlag des Plugins verwenden'
   },
   assistantMain: {
     noKey: 'Kein API-Schlüssel. Legen Sie einen unter Einstellungen → Optionen fest.',

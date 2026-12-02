@@ -7,3 +7,5 @@ tsconfig.*.json
 docs
 CLAUDE.md
 .claude
+examples/*/review-assistant.d.ts
+examples/*/main.js

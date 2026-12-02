@@ -1,0 +1,29 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(git checkout *)",
+      "Bash(npm run *)",
+      "Bash(awk '/^  addons: \\\\{/,/^  \\\\},/' src/shared/i18n/en.ts)",
+      "Bash(awk '/^  plugins: \\\\{/,/^  \\\\},/' src/shared/i18n/en.ts)",
+      "Bash(python -)",
+      "Bash(python \"C:/Users/akuss/AppData/Local/Temp/claude/8502dafca8e14072/fd77caa1-0499-472f-99dc-1c8b0f436de0/scratchpad/i18n_patch.py\" .)",
+      "Bash(awk '/^  plugins: \\\\{/,/^  \\\\},/' src/shared/i18n/de.ts)",
+      "Bash(awk '/^  pluginHost: \\\\{/,/^  \\\\},/' src/shared/i18n/en.ts)",
+      "Bash(npx prettier *)",
+      "Bash(npm test *)",
+      "Bash(grep -v \"^\\\\s*$\")",
+      "Bash(npx vitest *)",
+      "Bash(node -e \"console.log\\(require\\('vitest/package.json'\\).version\\)\")",
+      "Bash(git stash *)",
+      "Bash(npm ls *)",
+      "Bash(node -e \"const l=require\\('./package-lock.json'\\).packages;for\\(const k of Object.keys\\(l\\)\\)if\\(/vitest|node_modules\\\\/vite$/.test\\(k\\)\\)console.log\\(k,l[k].version\\)\")",
+      "Bash(node -e \"const l=require\\('./node_modules/.package-lock.json'\\).packages;for\\(const k of Object.keys\\(l\\)\\)if\\(/vitest|node_modules\\\\/vite$/.test\\(k\\)\\)console.log\\(k,l[k].version\\)\")",
+      "Bash(env)",
+      "PowerShell(Set-Location 'D:\\\\Projects\\\\ReviewAssistantElectron'; npm run lint 2>&1 | Select-Object -Last 4; npm run typecheck 2>&1 | Select-String \"error\"; \"typecheck exit: $LASTEXITCODE\")",
+      "Bash(git fetch *)",
+      "Bash(gh pr *)",
+      "Bash(git push *)",
+      "Bash(git checkout *)"
+    ]
+  }
+}

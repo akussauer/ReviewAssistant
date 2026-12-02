@@ -23,6 +23,31 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+describe('mergeWithDefaults, community plugins', () => {
+  it('keeps plugins off for a config from before plugins could run', () => {
+    const merged = mergeWithDefaults({ enabledPlugins: ['word-count'] })
+    expect(merged.enabledPlugins).toEqual(['word-count'])
+    expect(merged.communityPlugins).toBe(false)
+    expect(merged.communityPluginsWarned).toBe(false)
+  })
+
+  it('keeps each valid plugin command hotkey that nothing else has', () => {
+    const merged = mergeWithDefaults({
+      pluginHotkeys: {
+        'wc:count': 'CmdOrCtrl+Alt+W',
+        'wc:none': '',
+        'other:same': 'CmdOrCtrl+Alt+W', // taken by wc:count
+        'other:newrow': 'CmdOrCtrl+N', // a built-in hotkey
+        'other:copy': 'CmdOrCtrl+C', // a fixed shortcut
+        'other:bad': 'W',
+        'Bad Id:x': 'CmdOrCtrl+Alt+Q'
+      }
+    })
+    expect(merged.pluginHotkeys).toEqual({ 'wc:count': 'CmdOrCtrl+Alt+W', 'wc:none': '' })
+    expect(mergeWithDefaults({}).pluginHotkeys).toEqual({})
+  })
+})
+
 describe('mergeWithDefaults', () => {
   it('keeps valid fields and fills the rest from defaults', () => {
     const merged = mergeWithDefaults({

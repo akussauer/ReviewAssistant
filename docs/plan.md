@@ -559,9 +559,11 @@ A plugin is ordinary code with the same power as the app. It can read and change
      - A plain `fetch` from the page to an outside site is blocked (CSP `connect-src`, and CORS behind it); `requestUrl` through main's `net.fetch` gets it.
      - `unresponsive` fires about **30 s** after the page freezes (Chromium's hang timer), and main is still responsive then, so it can offer *Start with plugins off* itself. The "running" marker is still needed for a user who kills the app sooner.
      - Main loads `<userData>/Plugins/<id>/node.mjs` with `import(pathToFileURL(…))` and full Node, fuses on (the build keeps `import()` in the CommonJS output). An ES module (`.mjs`) is the format to require for M12e.
-  1. Manifest v2, Community plugins switch and warning, `Plugin` class with load/unload, error reporting, Restricted mode.
-  2. Read API, events, commands/Plugins menu, panels, settings sections, `ra.storage` + `ra.fileStorage` (migration), `requestUrl`, `ra.fs`, app info. Spec §12.1 and new spec §15 *Plugins* (runtime part). CLAUDE.md rule change. i18n strings.
-  3. The TypeScript starter template and the **Word count panel** example, so the runtime is proven by a real plugin.
+  1. Manifest v2, Community plugins switch and warning, `Plugin` class with load/unload, error reporting, Restricted mode. **Done 1 Dec 2026** (spec §15). *Shift at launch:* Electron can't read key state, so on Windows main asks .NET through PowerShell (`Control.ModifierKeys`), only when plugins would run; the page waits for it before loading plugins, not the app. Also a `--plugins-off` switch. A plugin imports `Plugin` from the `window.ReviewAssistant` global (the template will map `import … from 'review-assistant'` to it), because a page can't resolve a bare module name.
+  2. Read API, events, commands/Plugins menu, panels, settings sections, `ra.storage` + `ra.fileStorage` (migration), `requestUrl`, `ra.fs`, app info. Spec §15 (the `ra` API part) and i18n strings for the new UI. (§15's runtime part, §12.1 and the CLAUDE.md rule were done in step 1.) **In two parts (owner, 1 Dec 2026):**
+     - **2a** – read API, events, app info, commands + Plugins menu + hotkeys, notice/confirm/status bar/row menu, panels, settings sections. *Owner's choices:* panels are **per tab** like the assistant (saved in the tab's view, so no migration); a command may **suggest a hotkey, used only while it's free** (Preferences can change, remove or restore it). **Done 1 Dec 2026.**
+     - **2b** – `ra.storage`, `ra.fileStorage` (migration), `requestUrl`, `ra.fs` and the file dialogs; unit tests for main's Restricted-mode logic. **Done 1 Dec 2026.** Main serves these only to running plugins. Migration 4 (`plugin_data`) runs on every file this version opens, plugins or not, so those files can't be opened by 2.2 or older (worth a line in the release notes).
+  3. The TypeScript starter template and the **Word count panel** example, so the runtime is proven by a real plugin. **Done 2 Dec 2026.** The template carries a generated `review-assistant.d.ts` (one file, made by `scripts/plugin-types.mjs` with the TypeScript compiler from `pluginApi.ts` and `Plugin.ts`; it also holds `shared/ipc`'s types, which M12d's package should trim). The examples need no app dependency: their own `package.json` lists esbuild and TypeScript.
 - **M12c – AI for plugins.** Provider registry refactor and `registerProvider` (**DeepSeek** example), `ra.ai.complete`/`stream` with per-plugin cost totals, tool calling in the assistant, `registerTool`/`registerSkill` (**Abstract summary tool** example), plugin tools in Claude Desktop.
 - **M12d – Formats, developer kit and docs.** `registerExporter`/`registerImporter` (**BibTeX export** example), Install from .zip, Developer mode (Reload, DevTools), `@review-assistant/plugin-api` types, `docs/plugins/`, the rest of spec §15.
 - **M12b** (custom column types) follows M12d; **M12e** (`node.js` half) is unscheduled.
@@ -616,7 +618,7 @@ A Preferences setting that lets the AI change the review, off by default. Reques
 - [X] M10c Themed title bar and menu
 - [X] M10d Languages (UI translation de/fr/es, multi-language spellcheck, bundled dictionaries)
 - [X] M10e List column types (List: bullets/numbered; Checklist)
-- [ ] M12a Plugin runtime and read API (spike first)
+- [X] M12a Plugin runtime and read API (spike first)
 - [ ] M12c AI for plugins (providers, ai.complete, tools)
 - [ ] M12d Plugin formats, developer kit and docs
 - [ ] M12b Custom column types (plugin)

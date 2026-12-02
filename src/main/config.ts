@@ -13,6 +13,7 @@ import {
   AcceleratorSchema,
   AssistantSettingsSchema,
   HexColour,
+  PluginCommandKey,
   ProviderSchema,
   SettingsSchema
 } from '../shared/schemas'
@@ -31,6 +32,8 @@ const ConfigSchema = z.object({
   activeTheme: z.string().nullable(), // a ThemeInfo id; null = Default
   obsidianVault: z.string().nullable(),
   enabledPlugins: z.array(z.string()), // folder names in <userData>/Plugins
+  communityPlugins: z.boolean(), // spec §15: no plugin code runs while off (the default)
+  communityPluginsWarned: z.boolean(), // the full-access warning was accepted once
   // The provider's model list (Preferences > Assistant), so it isn't fetched every time.
   modelCache: z
     .object({
@@ -63,6 +66,8 @@ export const DEFAULT_CONFIG: Config = {
   activeTheme: null,
   obsidianVault: null,
   enabledPlugins: [],
+  communityPlugins: false,
+  communityPluginsWarned: false,
   modelCache: null,
   mcpToken: null,
   showSearchBar: false
@@ -82,6 +87,26 @@ function mergeHotkeys(raw: unknown): Config['hotkeys'] {
   // Two hotkeys can clash, e.g. one set to Ctrl+Shift+A before Toggle assistant existed.
   // Settings with a clash can't be saved, so (rarely) all hotkeys go back to the defaults.
   return new Set(Object.values(merged)).size === HOTKEY_NAMES.length ? merged : { ...defaults }
+}
+
+// Each valid plugin command hotkey is kept, unless a built-in hotkey or an earlier command
+// already has it (spec §15).
+function mergePluginHotkeys(raw: unknown, hotkeys: Config['hotkeys']): Config['pluginHotkeys'] {
+  const given = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+  const used = new Set<string>(Object.values(hotkeys))
+  const kept: Config['pluginHotkeys'] = {}
+  for (const [key, value] of Object.entries(given).slice(0, 1000)) {
+    if (!PluginCommandKey.safeParse(key).success) continue
+    if (value === '') {
+      kept[key] = ''
+      continue
+    }
+    const parsed = AcceleratorSchema.safeParse(value)
+    if (!parsed.success || used.has(parsed.data) || fixedShortcut(parsed.data)) continue
+    used.add(parsed.data)
+    kept[key] = parsed.data
+  }
+  return kept
 }
 
 // A saved hotkey that a newer version made a fixed shortcut (e.g. Ctrl+F, now Search):
@@ -138,17 +163,20 @@ export function fromLegacySpellcheck(old: unknown): string[] | undefined {
 export function mergeWithDefaults(raw: unknown): Config {
   const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
   const merged: Record<string, unknown> = {}
+  const hotkeys = mergeHotkeys(obj.hotkeys)
   for (const [key, fieldSchema] of Object.entries(ConfigSchema.shape)) {
     const value =
       key === 'hotkeys'
-        ? mergeHotkeys(obj.hotkeys)
-        : key === 'markdownColours'
-          ? mergeMarkdownColours(obj.markdownColours)
-          : key === 'assistant'
-            ? mergeAssistant(obj.assistant)
-            : key === 'spellcheckLanguages'
-              ? (obj.spellcheckLanguages ?? fromLegacySpellcheck(obj.spellcheckLanguage))
-              : obj[key]
+        ? hotkeys
+        : key === 'pluginHotkeys'
+          ? mergePluginHotkeys(obj.pluginHotkeys, hotkeys)
+          : key === 'markdownColours'
+            ? mergeMarkdownColours(obj.markdownColours)
+            : key === 'assistant'
+              ? mergeAssistant(obj.assistant)
+              : key === 'spellcheckLanguages'
+                ? (obj.spellcheckLanguages ?? fromLegacySpellcheck(obj.spellcheckLanguage))
+                : obj[key]
     const parsed = (fieldSchema as z.ZodType).safeParse(value)
     merged[key] = parsed.success ? parsed.data : DEFAULT_CONFIG[key as keyof Config]
   }

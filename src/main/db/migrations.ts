@@ -88,7 +88,16 @@ export const migrations: Migration[] = [
   DROP TABLE columns;
   ALTER TABLE columns_new RENAME TO columns;
   `
-  }
+  },
+  // 4: data plugins keep in the file (ra.fileStorage, spec §15). Values are JSON text.
+  `
+  CREATE TABLE plugin_data (
+    plugin_id TEXT NOT NULL,
+    key       TEXT NOT NULL,
+    value     TEXT NOT NULL,
+    PRIMARY KEY (plugin_id, key)
+  );
+  `
 ]
 
 export const SCHEMA_VERSION = migrations.length

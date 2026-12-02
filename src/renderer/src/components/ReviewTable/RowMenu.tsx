@@ -1,5 +1,6 @@
 import { MAIN_TAB_ID } from '../../../../shared/ipc'
 import { tNow, useT } from '../../lib/i18n'
+import { usePluginRuntime } from '../../plugins'
 import { reviewStore, useReview } from '../../store'
 import {
   ContextMenuContent,
@@ -21,6 +22,7 @@ const report = (action: Action) => (err: unknown) =>
 export function RowMenu({ rowId }: { rowId: number }): React.JSX.Element {
   const { tabId, sorted, newTabWith, deleteRows } = useTableContext()
   const tabs = useReview((s) => s.tabs)
+  const pluginItems = usePluginRuntime((s) => s.rowItems)
   const rowsById = useReview((s) => s.rowsById)
   const rowOrder = useReview((s) => s.rowOrder)
   const store = reviewStore.getState()
@@ -78,6 +80,16 @@ export function RowMenu({ rowId }: { rowId: number }): React.JSX.Element {
           <ContextMenuSubContent>{addTo(checked)}</ContextMenuSubContent>
         </ContextMenuSub>
       )}
+      {pluginItems.length > 0 && <ContextMenuSeparator />}
+      {pluginItems.map((item) => (
+        <ContextMenuItem
+          key={item.key}
+          title={item.pluginName}
+          onSelect={() => item.run({ rowId, tabId, checkedRowIds: checked })}
+        >
+          {item.title}
+        </ContextMenuItem>
+      ))}
 
       <ContextMenuSeparator />
       {isMain ? (

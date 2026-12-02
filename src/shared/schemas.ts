@@ -20,6 +20,10 @@ import {
   type ColumnExport,
   type MarkdownExportInput,
   type MarkdownSettings,
+  type PluginErrorReport,
+  type PluginOpenDialogInput,
+  type PluginRequestInput,
+  type PluginSaveDialogInput,
   type SendInput,
   type Settings,
   type CellValue,
@@ -98,7 +102,9 @@ const TabType = z.enum(['review', 'synthesis'])
 const View = z.looseObject({
   sort: z.object({ columnId: Id, desc: z.boolean() }).nullable().optional(),
   search: z.string().max(2000).optional(),
-  filters: z.record(z.string(), z.string().max(2000)).optional()
+  filters: z.record(z.string(), z.string().max(2000)).optional(),
+  pluginPanel: z.string().max(200).nullable().optional(),
+  pluginPanelWidth: z.number().int().min(0).max(10_000).optional()
 }) satisfies z.ZodType<TabView>
 
 export const TabCreateSchema = z.object({
@@ -195,29 +201,45 @@ export const SpellcheckLanguagesSchema = z
   .max(MAX_SPELLCHECK_LANGUAGES)
   .refine((codes) => new Set(codes).size === codes.length, 'A language is chosen twice')
 
-export const SettingsSchema = z.object({
-  theme: ThemeSchema,
-  uiLanguage: UiLanguageSchema,
-  spellcheckLanguages: SpellcheckLanguagesSchema,
-  markdownColour: HexColour,
-  markdownColourOverride: z.boolean(),
-  markdownColours: z.partialRecord(z.enum(MARKDOWN_KINDS), HexColour),
-  searchHighlightColour: HexColour,
-  searchHighlightOverride: z.boolean(),
-  hotkeys: z
-    .object({
-      newRow: AcceleratorSchema,
-      newColumn: AcceleratorSchema,
-      saveAs: AcceleratorSchema,
-      toggleAssistant: AcceleratorSchema
-    })
-    .refine(
-      (h) => new Set(Object.values(h)).size === HOTKEY_NAMES.length,
-      'Each hotkey must be different'
-    ),
-  assistant: AssistantSettingsSchema,
-  claudeDesktop: z.boolean()
-}) satisfies z.ZodType<Settings>
+// "<plugin id>:<command id>" -> an accelerator, or '' for none (spec §15).
+export const PluginCommandKey = z
+  .string()
+  .regex(/^[a-z0-9][a-z0-9_-]{0,63}:[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/)
+export const PluginHotkeysSchema = z
+  .record(PluginCommandKey, z.union([AcceleratorSchema, z.literal('')]))
+  .refine((h) => Object.keys(h).length <= 1000, 'Too many plugin hotkeys')
+
+export const SettingsSchema = z
+  .object({
+    theme: ThemeSchema,
+    uiLanguage: UiLanguageSchema,
+    spellcheckLanguages: SpellcheckLanguagesSchema,
+    markdownColour: HexColour,
+    markdownColourOverride: z.boolean(),
+    markdownColours: z.partialRecord(z.enum(MARKDOWN_KINDS), HexColour),
+    searchHighlightColour: HexColour,
+    searchHighlightOverride: z.boolean(),
+    hotkeys: z
+      .object({
+        newRow: AcceleratorSchema,
+        newColumn: AcceleratorSchema,
+        saveAs: AcceleratorSchema,
+        toggleAssistant: AcceleratorSchema
+      })
+      .refine(
+        (h) => new Set(Object.values(h)).size === HOTKEY_NAMES.length,
+        'Each hotkey must be different'
+      ),
+    pluginHotkeys: PluginHotkeysSchema,
+    assistant: AssistantSettingsSchema,
+    claudeDesktop: z.boolean()
+  })
+  .refine((s) => {
+    // A plugin command's hotkey can't be a built-in one's or another command's.
+    const used = Object.values(s.pluginHotkeys).filter(Boolean)
+    const builtIn = new Set(Object.values(s.hotkeys))
+    return new Set(used).size === used.length && !used.some((a) => builtIn.has(a))
+  }, 'Each hotkey must be different') satisfies z.ZodType<Settings>
 
 // The key being typed in Preferences. Trimmed, since pasting often adds a space.
 const ApiKey = z.string().trim().min(1, 'Enter a key').max(1000)
@@ -256,3 +278,78 @@ export const ThemeIdSchema = z
 export const ActiveThemeIdSchema = ThemeIdSchema.nullable()
 
 export const PluginEnabledSchema = z.object({ folder: FolderName, enabled: z.boolean() })
+
+export const CommunityPluginsSchema = z.boolean()
+
+// A plugin id: lowercase letters, digits, - and _ (it's the plugin://<id>/ host name).
+export const PluginIdSchema = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/, 'Not a plugin id')
+
+export const PluginErrorReportSchema = z.object({
+  id: PluginIdSchema,
+  phase: z.enum(['load', 'onload', 'onunload', 'runtime']),
+  message: z.string().max(10_000)
+}) satisfies z.ZodType<PluginErrorReport>
+
+// ---- The plugin API's main-side half (spec §15)
+
+const PluginStorageKey = z.string().min(1).max(200)
+const Generation = z.number().int().nonnegative()
+// An absolute path: plugins have full file access (spec §15), so only the form is checked.
+const AbsolutePath = z
+  .string()
+  .min(1)
+  .max(4096)
+  .refine((p) => /^([a-zA-Z]:[\\/]|[\\/]{2}[^\\/]|\/)/.test(p), 'Use an absolute path')
+const Bytes = z.instanceof(Uint8Array)
+
+export const PluginIdOnly = z.object({ id: PluginIdSchema })
+export const PluginSaveDataSchema = z.object({ id: PluginIdSchema, data: z.json() })
+export const PluginFileKeySchema = z.object({
+  id: PluginIdSchema,
+  key: PluginStorageKey,
+  generation: Generation
+})
+export const PluginFileSetSchema = PluginFileKeySchema.extend({ value: z.json() })
+export const PluginFileKeysSchema = z.object({ id: PluginIdSchema, generation: Generation })
+export const PluginRequestSchema = z.object({
+  id: PluginIdSchema,
+  input: z.object({
+    url: z
+      .string()
+      .max(8192)
+      .regex(/^https?:\/\//i, 'Use an http:// or https:// address'),
+    method: z
+      .string()
+      .regex(/^[A-Za-z]{1,16}$/)
+      .optional(),
+    headers: z.record(z.string().max(200), z.string().max(16_384)).optional(),
+    body: z.union([z.string(), Bytes]).optional()
+  })
+}) satisfies z.ZodType<{ id: string; input: PluginRequestInput }>
+export const PluginPathSchema = z.object({ id: PluginIdSchema, path: AbsolutePath })
+export const PluginFsWriteSchema = PluginPathSchema.extend({ data: Bytes })
+const FileFilters = z
+  .array(
+    z.object({
+      name: z.string().max(200),
+      extensions: z.array(z.string().regex(/^(\*|[A-Za-z0-9_-]{1,32})$/)).max(50)
+    })
+  )
+  .max(20)
+export const PluginOpenDialogSchema = z.object({
+  id: PluginIdSchema,
+  input: z.object({
+    title: z.string().max(200).optional(),
+    filters: FileFilters.optional(),
+    multiple: z.boolean().optional(),
+    folders: z.boolean().optional()
+  })
+}) satisfies z.ZodType<{ id: string; input: PluginOpenDialogInput }>
+export const PluginSaveDialogSchema = z.object({
+  id: PluginIdSchema,
+  input: z.object({
+    title: z.string().max(200).optional(),
+    defaultPath: z.string().max(4096).optional(),
+    filters: FileFilters.optional()
+  })
+}) satisfies z.ZodType<{ id: string; input: PluginSaveDialogInput }>

@@ -42,13 +42,15 @@ export type Capture =
   | { kind: 'error'; message: string }
 
 // Turns a key press into an accelerator like "CmdOrCtrl+Shift+N", or explains why it
-// can't be used. `others` are the other hotkeys, so two can't share a combination.
+// can't be used. `others` are the other hotkeys, so two can't share a combination;
+// `taken` are more (plugin commands' hotkeys, spec §15), each with the name to show.
 // `t` gives the messages in the UI language (English by default, for the tests).
 export function captureHotkey(
   e: KeyLike & { code: string },
   others: Partial<Record<HotkeyName, string>>,
   isMac = false,
-  t: T = translator('en')
+  t: T = translator('en'),
+  taken: { accelerator: string; name: string }[] = []
 ): Capture {
   if (['Control', 'Meta', 'Shift', 'Alt', 'AltGraph'].includes(e.key)) return { kind: 'waiting' }
   const cmd = isMac ? e.metaKey : e.ctrlKey
@@ -65,6 +67,8 @@ export function captureHotkey(
   const clash = (Object.keys(others) as HotkeyName[]).find((n) => others[n] === accelerator)
   if (clash)
     return { kind: 'error', message: t('hotkeys.usedBy', { what: t(`hotkeys.names.${clash}`) }) }
+  const other = taken.find((x) => x.accelerator === accelerator)
+  if (other) return { kind: 'error', message: t('hotkeys.usedBy', { what: other.name }) }
   return { kind: 'ok', accelerator }
 }
 
