@@ -12,6 +12,8 @@ import {
   type SendResult,
   type TestResult
 } from '../shared/ipc'
+import { effectiveModels } from '../shared/assistant'
+import { aiError } from './llm/pluginAi'
 import { clearMessages } from './db/messages'
 import { getTab } from './db/tabs'
 import { log } from './log'
@@ -183,6 +185,38 @@ export function cachedModels(): ModelInfo[] {
 function withPluginDetails(provider: Provider, models: ModelInfo[]): ModelInfo[] {
   const spec = providerSpec(provider)
   return spec ? withDeclaredModels(spec, models).sort((a, b) => a.id.localeCompare(b.id)) : models
+}
+
+// ---- For plugins (ra.ai.complete/stream, spec §15) ----
+
+// The saved provider as the chat panel uses it: only while its check has passed. The key
+// stays in main; pluginAi.ts sends the request.
+export function aiTarget(): {
+  conn: Parameters<typeof streamChat>[0]
+  models: ModelInfo[]
+  enabled: string[]
+  defaultModel: string | null
+  fallbackContext: number
+} {
+  if (status.state !== 'ok')
+    throw aiError(
+      'no-provider',
+      t('pluginAi.noProvider', { reason: status.reason ?? t('assistantMain.unavailable') })
+    )
+  const settings = config.get().assistant
+  const models = cachedModels()
+  const offered = effectiveModels(settings, models, providerSpec(settings.provider)?.suggested)
+  return {
+    conn: {
+      provider: settings.provider,
+      baseUrl: usedBaseUrl(settings.provider, settings.baseUrl),
+      key: savedKey(settings.provider)
+    },
+    models,
+    enabled: offered.enabled,
+    defaultModel: offered.defaultModel,
+    fallbackContext: settings.fallbackContext
+  }
 }
 
 // ---- Chat ----

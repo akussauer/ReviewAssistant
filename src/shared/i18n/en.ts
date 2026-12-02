@@ -488,7 +488,13 @@ export const en = {
       'If a plugin makes the app freeze or crash, you’ll be offered to start with plugins off. Holding Shift while the app starts does the same.',
     turnOn: 'Turn on',
     failed: 'Error: {reason}',
-    running: 'Running'
+    running: 'Running',
+    aiUsage: 'AI: {cost} in {requests}',
+    aiUsageEstimated: 'AI: about {cost} in {requests}',
+    aiUsageUnknown: 'AI: {requests}, price unknown',
+    aiRequests: { one: '{count} request', other: '{count} requests' },
+    aiCostUnknown: 'some prices unknown',
+    resetAiUsage: 'Reset'
   },
   // The assistant panel (spec §10).
   assistant: {
@@ -682,6 +688,15 @@ export const en = {
     stopped: 'Stopped',
     emptyReply: 'The reply was empty',
     noSafeStorage: 'This computer can’t store the key securely, so it was not saved'
+  },
+  // ra.ai.complete/stream, as plugins see them (spec §15).
+  pluginAi: {
+    noProvider: 'No AI provider is ready: {reason}',
+    tooMany: 'This plugin already has {count} AI requests running; wait for one to finish',
+    noModel: 'No model is chosen in Settings → Preferences → Assistant',
+    modelNotEnabled:
+      'The model “{model}” isn’t one of those ticked in Settings → Preferences → Assistant',
+    tooLarge: 'The request is too large for the model’s context'
   },
   providers: {
     noKey: 'No API key saved',

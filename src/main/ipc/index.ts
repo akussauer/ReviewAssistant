@@ -29,6 +29,9 @@ import {
   PluginSaveDataSchema,
   PluginSaveDialogSchema,
   PluginSetProvidersSchema,
+  PluginAiCancelSchema,
+  PluginAiCompleteSchema,
+  PluginIdSchema,
   ProviderSchema,
   RowCreateSchema,
   SearchBarSchema,
@@ -109,6 +112,7 @@ import {
   deletePlugin,
   deleteTheme,
   endRestrictedMode,
+  resetPluginAiUsage,
   openPluginsFolder,
   openThemesFolder,
   setActiveTheme,
@@ -132,7 +136,9 @@ import {
   pluginRequest,
   pluginSaveDialog,
   savePluginData,
-  setProviders
+  setProviders,
+  pluginAiCancel,
+  pluginAiComplete
 } from '../pluginApi'
 import {
   assistantStatus,
@@ -223,6 +229,7 @@ export function registerIpc({ dev }: { dev: boolean }): void {
   handle(IPC.pluginsOpenFolder, NoInput, openPluginsFolder)
   handle(IPC.pluginsRunnable, NoInput, runnablePlugins)
   handle(IPC.pluginsReportError, PluginErrorReportSchema, logPluginError)
+  handle(IPC.pluginsResetAiUsage, PluginIdSchema, resetPluginAiUsage)
   // The plugin API's main-side half (spec §15); each refuses plugins that aren't running.
   handle(IPC.pluginLoadData, PluginIdOnly, ({ id }) => loadPluginData(id))
   handle(IPC.pluginSaveData, PluginSaveDataSchema, ({ id, data }) => savePluginData(id, data))
@@ -247,6 +254,12 @@ export function registerIpc({ dev }: { dev: boolean }): void {
   )
   handle(IPC.pluginSaveDialog, PluginSaveDialogSchema, ({ id, input }) =>
     pluginSaveDialog(id, input)
+  )
+  handle(IPC.pluginAiComplete, PluginAiCompleteSchema, ({ id, requestId, request, stream }) =>
+    pluginAiComplete(id, requestId, request, stream)
+  )
+  handle(IPC.pluginAiCancel, PluginAiCancelSchema, ({ id, requestId }) =>
+    pluginAiCancel(id, requestId)
   )
   handle(IPC.pluginSetProviders, PluginSetProvidersSchema, ({ id, providers }) =>
     setProviders(id, providers)

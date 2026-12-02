@@ -23,9 +23,13 @@ import { deletePluginValue, getPluginValue, pluginKeys, setPluginValue } from '.
 import { samePath } from './config'
 import { dialog } from './dialogs'
 import { log } from './log'
-import { setPluginProviders } from './llm/registry'
+import { IPC } from '../shared/ipc'
+import { aiTarget } from './assistant'
+import { addToUsage, createPluginAi } from './llm/pluginAi'
+import { streamChat } from './llm/providers'
+import { clearPluginProviders, setPluginProviders } from './llm/registry'
 import { onPluginsStopped, pluginsRoot, runningFolder, runningName } from './pluginHost'
-import { currentFile, getDb, liveWindow } from './review'
+import { config, currentFile, getDb, liveWindow } from './review'
 
 // The plugin API's main-side half (spec §15): what plugins can't do from the page, done
 // here for them. Plugins are user-trusted and have full access (that's the agreed model),
@@ -54,8 +58,50 @@ export function setProviders(id: string, providers: PluginProviderInput[]): void
   setPluginProviders({ id, name }, providers)
 }
 
-// A plugin that stops takes its providers with it (its keys are kept, like its settings).
-onPluginsStopped((ids) => ids.forEach((id) => setPluginProviders({ id, name: id }, [])))
+// ---- ra.ai.complete/stream: the user's provider, key and models (llm/pluginAi.ts)
+
+const ai = createPluginAi({
+  target: aiTarget,
+  running: (id) => runningName(id) !== undefined,
+  stream: streamChat,
+  onChunk: (chunk) => liveWindow()?.webContents.send(IPC.pluginAiChunk, chunk),
+  // The reply never depends on the total being saved (e.g. config.json locked for a moment).
+  addCost(id, cost) {
+    try {
+      const all = config.get().pluginAiCosts
+      config.update({ pluginAiCosts: { ...all, [id]: addToUsage(all[id], cost) } })
+      aiUsageChanged()
+    } catch (err) {
+      log.warn(`Plugin ${id}: could not save its AI cost total: ${String(err)}`)
+    }
+  }
+})
+
+// An open Plugins dialog shows the new total; at most once a second.
+let usageTimer: ReturnType<typeof setTimeout> | null = null
+function aiUsageChanged(): void {
+  usageTimer ??= setTimeout(() => {
+    usageTimer = null
+    liveWindow()?.webContents.send(IPC.pluginsAiUsageChanged)
+  }, 1000)
+}
+export const pluginAiComplete = ai.complete
+export const pluginAiCancel = ai.cancel
+
+// A plugin that stops takes its providers with it (its keys are kept, like its settings),
+// and its AI requests are cancelled.
+onPluginsStopped((ids) =>
+  ids.forEach((id) => {
+    setPluginProviders({ id, name: id }, [])
+    ai.stopPlugin(id)
+  })
+)
+
+// The page (re)loads: its plugins start afresh, so what they added in main goes.
+export function pluginsPageLoading(): void {
+  clearPluginProviders()
+  ai.stopAll()
+}
 
 // ---- ra.storage: <userData>/Plugins/<folder>/data.json
 

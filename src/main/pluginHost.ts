@@ -139,12 +139,15 @@ const listed = (): ListedPlugin[] =>
   listPlugins(pluginsRoot(), config.get().enabledPlugins, app.getVersion())
 
 export function pluginsState(): PluginsState {
-  const { communityPlugins, communityPluginsWarned } = config.get()
+  const { communityPlugins, communityPluginsWarned, pluginAiCosts } = config.get()
   return {
     community: communityPlugins,
     warned: communityPluginsWarned,
     restricted,
-    plugins: listed().map(toInfo)
+    plugins: listed().map((p) => {
+      const usage = p.id ? pluginAiCosts[p.id] : undefined
+      return usage ? { ...toInfo(p), aiUsage: usage } : toInfo(p)
+    })
   }
 }
 

@@ -502,7 +502,13 @@ export const fr: Messages<En> = {
       'Si un plugin fait geler ou planter l’application, il vous sera proposé de démarrer sans plugins. Maintenir la touche Maj au démarrage de l’application fait de même.',
     turnOn: 'Activer',
     failed: 'Erreur : {reason}',
-    running: 'En cours'
+    running: 'En cours',
+    aiUsage: 'IA : {cost} en {requests}',
+    aiUsageEstimated: 'IA : environ {cost} en {requests}',
+    aiUsageUnknown: 'IA : {requests}, prix inconnu',
+    aiRequests: { one: '{count} requête', other: '{count} requêtes' },
+    aiCostUnknown: 'certains prix inconnus',
+    resetAiUsage: 'Réinitialiser'
   },
   assistant: {
     thisTab: { one: 'Cet onglet ({count} ligne)', other: 'Cet onglet ({count} lignes)' },
@@ -696,6 +702,15 @@ export const fr: Messages<En> = {
     emptyReply: 'La réponse était vide',
     noSafeStorage:
       'Cet ordinateur ne peut pas stocker la clé de façon sécurisée ; elle n’a donc pas été enregistrée'
+  },
+  // ra.ai.complete/stream, as plugins see them (spec §15).
+  pluginAi: {
+    noProvider: 'Aucun fournisseur d’IA n’est prêt : {reason}',
+    tooMany: 'Ce plugin a déjà {count} requêtes d’IA en cours ; attendez qu’une se termine',
+    noModel: 'Aucun modèle n’est choisi dans Paramètres → Préférences → Assistant',
+    modelNotEnabled:
+      'Le modèle « {model} » ne fait pas partie de ceux cochés dans Paramètres → Préférences → Assistant',
+    tooLarge: 'La requête est trop grande pour le contexte du modèle'
   },
   providers: {
     noKey: 'Aucune clé d’API enregistrée',

@@ -17,6 +17,12 @@ const state = vi.hoisted(() => ({
 
 vi.mock('electron', () => ({ net: { fetch: state.fetch } }))
 vi.mock('./dialogs', () => ({ dialog: {} }))
+// ra.ai's own rules are tested in llm/pluginAi.test.ts.
+vi.mock('./assistant', () => ({
+  aiTarget: () => {
+    throw new Error('No AI provider is ready')
+  }
+}))
 vi.mock('./log', () => ({ log: { warn: vi.fn(), info: vi.fn(), error: vi.fn() } }))
 vi.mock('./pluginHost', () => ({
   pluginsRoot: () => state.root,

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import type { PluginInfo, PluginsState, ThemesState } from '../../../../shared/ipc'
+import { formatUsd } from '../../../../shared/assistant'
+import type { PluginAiUsage, PluginInfo, PluginsState, ThemesState } from '../../../../shared/ipc'
 import { syncPlugins, usePluginHost } from '../../plugins'
 import {
   AlertDialog,
@@ -65,6 +66,10 @@ export function PluginsDialog({ onClose }: { onClose: () => void }): React.JSX.E
     const failed = (err: unknown): void => setError(reason(err))
     window.api.themes.list().then(setThemes).catch(failed)
     window.api.plugins.list().then(setPluginsState).catch(failed)
+    // A plugin's AI calls keep adding to its total while the dialog is open.
+    return window.api.plugins.onAiUsageChange(() => {
+      window.api.plugins.list().then(setPluginsState).catch(failed)
+    })
   }, [])
 
   const active = themes?.themes.find((x) => x.id === themes.activeId)
@@ -216,6 +221,7 @@ export function PluginsDialog({ onClose }: { onClose: () => void }): React.JSX.E
                   run(window.api.plugins.setEnabled(p.folder, enabled), setPlugins)
                 }
                 onDelete={(p) => setDeleting({ kind: 'plugin', folder: p.folder, name: p.name })}
+                onResetAi={(id) => run(window.api.plugins.resetAiUsage(id), setPluginsState)}
               />
             </>
           )}
@@ -278,11 +284,35 @@ export function PluginsDialog({ onClose }: { onClose: () => void }): React.JSX.E
   )
 }
 
+// What the plugin's ra.ai calls have cost so far (spec §15), with a reset.
+function AiUsage(props: { usage: PluginAiUsage; onReset(): void }): React.JSX.Element {
+  const t = useT()
+  const { cost, estimated, missing, requests } = props.usage
+  const parts = {
+    cost: formatUsd(cost),
+    requests: t('plugins.aiRequests', { count: requests })
+  }
+  return (
+    <span className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+      <span>
+        {cost === 0 && missing
+          ? t('plugins.aiUsageUnknown', { requests: parts.requests })
+          : t(estimated ? 'plugins.aiUsageEstimated' : 'plugins.aiUsage', parts)}
+        {missing && cost > 0 && ` (${t('plugins.aiCostUnknown')})`}
+      </span>
+      <button type="button" className="underline hover:text-foreground" onClick={props.onReset}>
+        {t('plugins.resetAiUsage')}
+      </button>
+    </span>
+  )
+}
+
 function PluginTable(props: {
   plugins: PluginInfo[]
   active: boolean // community plugins on and not restricted: enabled plugins run
   onToggle(plugin: PluginInfo, enabled: boolean): void
   onDelete(plugin: PluginInfo): void
+  onResetAi(id: string): void
 }): React.JSX.Element {
   const t = useT()
   const loaded = usePluginHost((s) => s.loaded)
@@ -323,6 +353,9 @@ function PluginTable(props: {
                   <span className="mt-1 block text-destructive">
                     {t('plugins.failed', { reason: errors[p.id] })}
                   </span>
+                )}
+                {p.id && p.aiUsage && (
+                  <AiUsage usage={p.aiUsage} onReset={() => props.onResetAi(p.id!)} />
                 )}
               </td>
               <td className="px-3 py-2">

@@ -5,6 +5,7 @@ import {
   type Api,
   type AssistantChunk,
   type AssistantStatus,
+  type PluginAiChunk,
   type ProviderInfo,
   type ClaudeDesktopStatus,
   type FileInfo,
@@ -124,7 +125,13 @@ const api: Api = {
     delete: (folder) => invoke(IPC.pluginsDelete, folder),
     openFolder: () => invoke(IPC.pluginsOpenFolder),
     runnable: () => invoke(IPC.pluginsRunnable),
-    reportError: (report) => invoke(IPC.pluginsReportError, report)
+    reportError: (report) => invoke(IPC.pluginsReportError, report),
+    resetAiUsage: (id) => invoke(IPC.pluginsResetAiUsage, id),
+    onAiUsageChange: (cb) => {
+      const listener = (): void => cb()
+      ipcRenderer.on(IPC.pluginsAiUsageChanged, listener)
+      return () => ipcRenderer.removeListener(IPC.pluginsAiUsageChanged, listener)
+    }
   },
   pluginApi: {
     loadData: (id) => invoke(IPC.pluginLoadData, { id }),
@@ -142,7 +149,15 @@ const api: Api = {
     fsMkdir: (id, path) => invoke(IPC.pluginFsMkdir, { id, path }),
     openDialog: (id, input) => invoke(IPC.pluginOpenDialog, { id, input }),
     saveDialog: (id, input) => invoke(IPC.pluginSaveDialog, { id, input }),
-    setProviders: (id, providers) => invoke(IPC.pluginSetProviders, { id, providers })
+    setProviders: (id, providers) => invoke(IPC.pluginSetProviders, { id, providers }),
+    aiComplete: (id, requestId, request, stream) =>
+      invoke(IPC.pluginAiComplete, { id, requestId, request, stream }),
+    aiCancel: (id, requestId) => invoke(IPC.pluginAiCancel, { id, requestId }),
+    onAiChunk: (cb) => {
+      const listener = (_e: IpcRendererEvent, chunk: PluginAiChunk): void => cb(chunk)
+      ipcRenderer.on(IPC.pluginAiChunk, listener)
+      return () => ipcRenderer.removeListener(IPC.pluginAiChunk, listener)
+    }
   },
   columns: {
     create: (input) => invoke(IPC.columnsCreate, input),

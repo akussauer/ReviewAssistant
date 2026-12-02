@@ -495,7 +495,13 @@ export const de: Messages<En> = {
       'Wenn ein Plugin die App einfrieren oder abstürzen lässt, wird Ihnen angeboten, ohne Plugins zu starten. Dasselbe erreichen Sie, wenn Sie beim Start der App die Umschalttaste gedrückt halten.',
     turnOn: 'Einschalten',
     failed: 'Fehler: {reason}',
-    running: 'Läuft'
+    running: 'Läuft',
+    aiUsage: 'KI: {cost} in {requests}',
+    aiUsageEstimated: 'KI: etwa {cost} in {requests}',
+    aiUsageUnknown: 'KI: {requests}, Preis unbekannt',
+    aiRequests: { one: '{count} Anfrage', other: '{count} Anfragen' },
+    aiCostUnknown: 'einige Preise unbekannt',
+    resetAiUsage: 'Zurücksetzen'
   },
   assistant: {
     thisTab: { one: 'Dieser Tab ({count} Zeile)', other: 'Dieser Tab ({count} Zeilen)' },
@@ -689,6 +695,16 @@ export const de: Messages<En> = {
     emptyReply: 'Die Antwort war leer',
     noSafeStorage:
       'Dieser Computer kann den Schlüssel nicht sicher speichern, daher wurde er nicht gespeichert'
+  },
+  // ra.ai.complete/stream, as plugins see them (spec §15).
+  pluginAi: {
+    noProvider: 'Kein KI-Anbieter ist bereit: {reason}',
+    tooMany:
+      'Dieses Plugin hat bereits {count} KI-Anfragen laufen; warten Sie, bis eine fertig ist',
+    noModel: 'Unter Einstellungen → Optionen → Assistent ist kein Modell gewählt',
+    modelNotEnabled:
+      'Das Modell „{model}“ ist keines der unter Einstellungen → Optionen → Assistent angehakten',
+    tooLarge: 'Die Anfrage ist zu groß für den Kontext des Modells'
   },
   providers: {
     noKey: 'Kein API-Schlüssel gespeichert',

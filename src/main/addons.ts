@@ -188,6 +188,14 @@ export function setCommunityPlugins(on: boolean): PluginsState {
   return pluginsState()
 }
 
+// The plugin's AI cost total back to nothing (Settings > Plugins).
+export function resetPluginAiUsage(id: string): PluginsState {
+  const rest = { ...config.get().pluginAiCosts }
+  delete rest[id]
+  config.update({ pluginAiCosts: rest })
+  return pluginsState()
+}
+
 export function endRestrictedMode(): PluginsState {
   endRestricted()
   log.info('Restricted mode ended: plugins back on for this session')
@@ -195,10 +203,16 @@ export function endRestrictedMode(): PluginsState {
 }
 
 export async function deletePlugin(folder: string): Promise<PluginsState> {
-  listedPlugin(folder)
+  const { id } = listedPlugin(folder)
   await shell.trashItem(join(pluginsRoot(), folder))
   log.info(`Moved plugin ${folder} to the Recycle Bin`)
-  config.update({ enabledPlugins: config.get().enabledPlugins.filter((f) => f !== folder) })
+  // Its AI cost total goes too: the dialog could no longer show or reset it.
+  const costs = { ...config.get().pluginAiCosts }
+  if (id) delete costs[id]
+  config.update({
+    enabledPlugins: config.get().enabledPlugins.filter((f) => f !== folder),
+    pluginAiCosts: costs
+  })
   stopUnwanted()
   return pluginsState()
 }

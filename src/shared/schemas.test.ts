@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_SETTINGS } from './ipc'
 import {
+  PluginAiRequestSchema,
   PluginPathSchema,
   PluginRequestSchema,
   ProviderSchema,
@@ -73,5 +74,16 @@ describe('ProviderSchema', () => {
     const ok = (id: string): boolean => ProviderSchema.safeParse(id).success
     expect(['openrouter', 'ollama', 'deepseek/deepseek', 'my-plugin/v2.chat'].every(ok)).toBe(true)
     expect(['openrouterx', 'deepseek', 'Deep/x', 'a/b/c', '../x', 'ds/'].some(ok)).toBe(false)
+  })
+})
+
+describe('PluginAiRequestSchema', () => {
+  const ok = (r: object): boolean => PluginAiRequestSchema.safeParse(r).success
+  it('needs a user message, and keeps requests within reason', () => {
+    expect(ok({ messages: [{ role: 'user', content: 'Hi' }], model: 'a' })).toBe(true)
+    expect(ok({ messages: [{ role: 'system', content: 'Only instructions' }] })).toBe(false)
+    expect(ok({ messages: [] })).toBe(false)
+    const big = { role: 'user', content: 'x'.repeat(5_000_000) }
+    expect(ok({ messages: [big, big, big] })).toBe(false) // over 10 million characters
   })
 })

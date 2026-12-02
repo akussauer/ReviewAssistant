@@ -14,6 +14,7 @@ import {
   MARKDOWN_KINDS,
   BUILTIN_PROVIDERS,
   MAX_SPELLCHECK_LANGUAGES,
+  type PluginAiRequest,
   type PluginProviderInput,
   type AssistantSettings,
   type ConnectionInput,
@@ -387,6 +388,43 @@ export const PluginProviderSchema = z.object({
     .optional(),
   suggested: z.array(ModelId).max(20).optional()
 }) satisfies z.ZodType<PluginProviderInput>
+// ra.ai.complete/stream. The size limit is the model's context, checked in main; this
+// only keeps a request within reason.
+const AiRequestId = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/)
+export const PluginAiRequestSchema = z.object({
+  messages: z
+    .array(
+      z.object({
+        role: z.enum(
+          ['system', 'user', 'assistant'],
+          'A message’s role must be system, user or assistant'
+        ),
+        content: z.string('A message’s content must be text')
+      })
+    )
+    .min(1, 'A request needs at least one message')
+    .max(1000, 'A request can have at most 1000 messages')
+    .refine((m) => m.some((x) => x.role !== 'system'), 'A request needs a user message')
+    .refine(
+      (m) => m.reduce((n, x) => n + x.content.length, 0) <= 10_000_000,
+      'A request can be at most 10 million characters'
+    ),
+  model: ModelId.optional()
+}) satisfies z.ZodType<PluginAiRequest>
+export const PluginAiCompleteSchema = z.object({
+  id: PluginIdSchema,
+  requestId: AiRequestId,
+  request: PluginAiRequestSchema,
+  stream: z.boolean()
+})
+export const PluginAiCancelSchema = z.object({ id: PluginIdSchema, requestId: AiRequestId })
+export const PluginAiUsageSchema = z.object({
+  cost: z.number().finite().min(0),
+  estimated: z.boolean(),
+  missing: z.boolean(),
+  requests: z.number().int().min(0)
+})
+
 export const PluginSetProvidersSchema = z.object({
   id: PluginIdSchema,
   providers: z

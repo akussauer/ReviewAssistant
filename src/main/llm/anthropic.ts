@@ -152,8 +152,12 @@ export async function* streamAnthropic(
   signal: AbortSignal,
   fetchFn?: Fetch
 ): AsyncGenerator<StreamPart> {
-  // Anthropic takes the system prompt separately from the conversation.
-  const system = messages.find((m) => m.role === 'system')?.content
+  // Anthropic takes the system prompt separately from the conversation; a plugin's request
+  // may have several system messages, joined here.
+  const system = messages
+    .filter((m) => m.role === 'system')
+    .map((m) => m.content)
+    .join('\n\n')
   const turns = messages.flatMap((m) =>
     m.role === 'system' ? [] : [{ role: m.role, content: m.content }]
   )

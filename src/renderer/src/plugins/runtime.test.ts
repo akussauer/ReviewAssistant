@@ -77,6 +77,7 @@ function setup(open: FileInfo | null = FILE): Setup {
   let onTheme: (dark: boolean) => void = () => {}
   const keyListeners: ((e: KeyboardEvent) => void)[] = []
   const notices: string[] = []
+  let aiChunk = (c: { requestId: string; text: string }): void => void c
   // The main-side plugin API: answers as main would for a running plugin.
   const main = {
     loadData: vi.fn(async () => ({ saved: true })),
@@ -97,7 +98,18 @@ function setup(open: FileInfo | null = FILE): Setup {
     fsMkdir: vi.fn(async () => {}),
     openDialog: vi.fn(async () => null),
     saveDialog: vi.fn(async () => 'C:/out.bib'),
-    setProviders: vi.fn(async () => {})
+    setProviders: vi.fn(async () => {}),
+    // Replies "ok", streaming it first through the chunk listener when asked to.
+    aiComplete: vi.fn(async (_id: string, requestId: string, _req: unknown, stream: boolean) => {
+      if (stream) aiChunk({ requestId, text: 'o' })
+      if (stream) aiChunk({ requestId, text: 'k' })
+      return { text: 'ok', model: 'a', tokensIn: 1, tokensOut: 1, cost: null, costEstimated: false }
+    }),
+    aiCancel: vi.fn(async () => {}),
+    onAiChunk: vi.fn((cb: (c: { requestId: string; text: string }) => void) => {
+      aiChunk = cb
+      return () => {}
+    })
   }
   const runtime = createPluginRuntime({
     review,
@@ -485,5 +497,89 @@ describe('the plugin runtime', () => {
     main.setProviders.mockClear()
     dispose() // unloading: main is told too, in case the plugin is still served
     expect(main.setProviders).toHaveBeenCalledWith('ds', [])
+  })
+
+  it('asks the model through main: complete, stream and cancel', async () => {
+    const { runtime, main } = setup()
+    const { app, dispose } = runtime.createApp(info('wc'), BASE, () => {})
+    const res = await app.ai.complete({ system: 'Be brief', prompt: 'Hi', model: 'a' })
+    expect(res.text).toBe('ok')
+    expect(main.aiComplete).toHaveBeenLastCalledWith(
+      'wc',
+      expect.any(String),
+      {
+        messages: [
+          { role: 'system', content: 'Be brief' },
+          { role: 'user', content: 'Hi' }
+        ],
+        model: 'a'
+      },
+      false
+    )
+    const pieces: string[] = []
+    await app.ai.stream({ prompt: 'Hi' }, (t) => pieces.push(t))
+    expect(pieces).toEqual(['o', 'k'])
+    await expect(app.ai.complete({ system: 'only instructions' })).rejects.toThrow(
+      'needs a user message'
+    )
+    await expect(app.ai.stream({ prompt: 'Hi' }, null as never)).rejects.toThrow('onText')
+
+    // Cancelling: main is told, and the call rejects with an AbortError.
+    const controller = new AbortController()
+    main.aiComplete.mockImplementationOnce(
+      () =>
+        new Promise((_res, reject) => {
+          controller.signal.addEventListener('abort', () => reject(new Error('cancelled')))
+        }) as never
+    )
+    const pending = app.ai.complete({ prompt: 'Hi', signal: controller.signal })
+    controller.abort()
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' })
+    expect(main.aiCancel).toHaveBeenCalledWith('wc', expect.any(String))
+    dispose()
+    await expect(app.ai.complete({ prompt: 'Hi' })).rejects.toMatchObject({ name: 'AbortError' })
+  })
+
+  it('gives the app’s refusals a code, and checks requests before sending them', async () => {
+    const { runtime, main } = setup()
+    const { app, dispose } = runtime.createApp(info('wc'), BASE, () => {})
+    main.aiComplete.mockRejectedValueOnce(
+      new Error(
+        "Error invoking remote method 'plugin-api:ai-complete': Error: [ai:no-provider] No AI provider is ready"
+      )
+    )
+    await expect(app.ai.complete({ prompt: 'Hi' })).rejects.toMatchObject({
+      code: 'no-provider',
+      message: 'No AI provider is ready'
+    })
+    main.aiComplete.mockClear()
+    await expect(
+      app.ai.complete({ messages: [{ role: 'robot', content: 'x' }] as never })
+    ).rejects.toThrow('role must be system, user or assistant')
+    await expect(app.ai.complete({ prompt: { not: 'text' } as never })).rejects.toThrow(
+      'content must be text'
+    )
+    const done = new AbortController()
+    done.abort()
+    await expect(app.ai.complete({ prompt: 'Hi', signal: done.signal })).rejects.toMatchObject({
+      name: 'AbortError'
+    })
+    expect(main.aiComplete).not.toHaveBeenCalled()
+
+    // A streamed piece arriving after the plugin was turned off is dropped.
+    const pieces: string[] = []
+    let late = (): void => {}
+    main.aiComplete.mockImplementationOnce(
+      (...args: unknown[]) =>
+        new Promise(() => {
+          const chunk = main.onAiChunk.mock.calls[0][0] as (c: object) => void
+          late = () => chunk({ requestId: args[1], text: 'late' })
+        }) as never
+    )
+    void app.ai.stream({ prompt: 'Hi' }, (t) => pieces.push(t)).catch(() => {})
+    await tick()
+    dispose()
+    late()
+    expect(pieces).toEqual([])
   })
 })

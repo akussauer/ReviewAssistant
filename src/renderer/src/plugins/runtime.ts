@@ -3,6 +3,8 @@ import {
   fixedShortcut,
   type Api,
   type FileInfo,
+  parseAiError,
+  type PluginAiRequest,
   type PluginProviderInput,
   type PluginRequestResult,
   type RunnablePlugin,
@@ -12,6 +14,8 @@ import {
 import {
   commandKey,
   CONTRIBUTION_ID,
+  type AiRequest,
+  type AiResult,
   type ConfirmOptions,
   type Dispose,
   type PanelHandle,
@@ -23,7 +27,11 @@ import {
   type RowMenuContext,
   PLUGIN_EVENTS
 } from '../../../shared/pluginApi'
-import { AcceleratorSchema, PluginProviderSchema } from '../../../shared/schemas'
+import {
+  AcceleratorSchema,
+  PluginAiRequestSchema,
+  PluginProviderSchema
+} from '../../../shared/schemas'
 import { matchesHotkey } from '../lib/hotkeys'
 import type { ReviewStore } from '../store/review'
 import {
@@ -168,6 +176,38 @@ function toResponse(res: PluginRequestResult): RequestUrlResponse {
   })
 }
 
+// A request as main takes it: the conversation, with `system` first and `prompt` last,
+// checked here so a mistake gets a short message rather than main's validation output.
+function aiRequest(request: AiRequest): PluginAiRequest {
+  if (!request || typeof request !== 'object') throw new TypeError('A request must be an object')
+  const { messages = [], prompt, system, model } = request
+  if (!Array.isArray(messages)) throw new TypeError('A request’s messages must be a list')
+  const all: unknown[] = [
+    ...(system !== undefined ? [{ role: 'system', content: system }] : []),
+    ...messages,
+    ...(prompt !== undefined ? [{ role: 'user', content: prompt }] : [])
+  ]
+  const parsed = PluginAiRequestSchema.safeParse({
+    messages: all,
+    ...(model !== undefined ? { model } : {})
+  })
+  if (!parsed.success)
+    throw new TypeError(`A request is not valid: ${parsed.error.issues[0].message}`)
+  return parsed.data
+}
+
+// A refusal from main as the plugin sees it: the message, and `code` to act on.
+function aiFailure(err: unknown): Error {
+  const { code, message } = parseAiError(err instanceof Error ? err.message : String(err))
+  return code ? Object.assign(new Error(message), { code }) : (err as Error)
+}
+
+function abortError(): Error {
+  const err = new Error('The request was cancelled')
+  err.name = 'AbortError'
+  return err
+}
+
 // Main's calls, failing with just the reason: Electron wraps errors from main as
 // "Error invoking remote method 'plugin-api:…': Error: <reason>".
 function plainErrors<T extends Record<string, (...args: never[]) => Promise<unknown>>>(api: T): T {
@@ -229,6 +269,16 @@ export function createPluginRuntime(deps: Deps): PluginRuntime {
   const activeTab = (): ReturnType<ReviewStore['getState']>['tabs'][number] | undefined => {
     const s = review.getState()
     return s.tabs.find((t) => t.id === s.activeTabId)
+  }
+
+  // Streamed AI replies, by request id (ra.ai.stream). One listener for all plugins, added
+  // on the first stream.
+  const chunkHandlers = new Map<string, (text: string) => void>()
+  let chunksHeard = false
+  const listenForChunks = (): void => {
+    if (chunksHeard) return
+    chunksHeard = true
+    deps.api.pluginApi.onAiChunk(({ requestId, text }) => chunkHandlers.get(requestId)?.(text))
   }
 
   const openPanel = (key: string): void => {
@@ -315,13 +365,42 @@ export function createPluginRuntime(deps: Deps): PluginRuntime {
       }
     }
 
-    const main = plainErrors(deps.api.pluginApi)
+    const { onAiChunk, ...calls } = deps.api.pluginApi
+    void onAiChunk // a listener, not a call (listenForChunks)
+    const main = plainErrors(calls)
     // The open file's generation, so main refuses a call meant for a file closed since.
     const openGeneration = (): number => {
       if (!isOpen() || !file) throw new Error('No review file is open')
       return file.generation
     }
     const utf8 = new TextEncoder()
+
+    // ra.ai.complete/stream: main sends the request with the user's provider and key; a
+    // streamed reply's pieces come back through onAiChunk, by request id.
+    const asking = new Set<string>() // this plugin's requests still running
+    const ask = async (request: AiRequest, onText?: (text: string) => void): Promise<AiResult> => {
+      const input = aiRequest(request)
+      const signal = request.signal
+      if (!live || signal?.aborted) throw abortError()
+      const requestId = crypto.randomUUID()
+      const cancel = (): void => void main.aiCancel(info.id, requestId).catch(() => {})
+      if (onText) {
+        listenForChunks()
+        chunkHandlers.set(requestId, guard(onText))
+      }
+      signal?.addEventListener('abort', cancel)
+      asking.add(requestId)
+      try {
+        return await main.aiComplete(info.id, requestId, input, !!onText)
+      } catch (err) {
+        throw signal?.aborted || !live ? abortError() : aiFailure(err)
+      } finally {
+        asking.delete(requestId)
+        chunkHandlers.delete(requestId)
+        signal?.removeEventListener('abort', cancel)
+      }
+    }
+    disposers.add(() => asking.forEach((id) => void main.aiCancel(info.id, id).catch(() => {})))
 
     // The plugin's AI providers; main gets the whole list after each change.
     const providers: PluginProviderInput[] = []
@@ -487,6 +566,11 @@ export function createPluginRuntime(deps: Deps): PluginRuntime {
         mkdir: async (path: string) => main.fsMkdir(info.id, path)
       }),
       ai: Object.freeze({
+        complete: (request: AiRequest) => ask(request),
+        stream: async (request: AiRequest, onText: (text: string) => void) => {
+          checkFn('onText', onText)
+          return ask(request, onText)
+        },
         registerProvider(provider) {
           const parsed = PluginProviderSchema.safeParse(provider)
           if (!parsed.success)

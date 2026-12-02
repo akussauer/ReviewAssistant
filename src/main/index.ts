@@ -37,7 +37,7 @@ import {
 } from './review'
 import { fileFromArgv } from './launchFile'
 import { recheck } from './assistant'
-import { clearPluginProviders } from './llm/registry'
+import { pluginsPageLoading } from './pluginApi'
 import { applyClaudeDesktop, stopClaudeDesktop } from './claudeDesktop'
 import { applyTheme } from './settings'
 import { applyMenu, initialTitleBarOverlay } from './titleBar'
@@ -132,7 +132,7 @@ function createWindow(): void {
   mainWindow.on('closed', () => nativeTheme.off('updated', themeChanged))
   attachEditMenu(mainWindow)
   // A (re)loading page starts its plugins afresh: what they registered in main goes.
-  mainWindow.webContents.on('did-start-loading', clearPluginProviders)
+  mainWindow.webContents.on('did-start-loading', pluginsPageLoading)
 
   mainWindow.on('ready-to-show', () => {
     mainWindow.show()

@@ -494,7 +494,13 @@ export const es: Messages<En> = {
       'Si un complemento hace que la aplicación se congele o se cierre, se le ofrecerá iniciarla sin complementos. Mantener pulsada la tecla Mayús al iniciar la aplicación hace lo mismo.',
     turnOn: 'Activar',
     failed: 'Error: {reason}',
-    running: 'En ejecución'
+    running: 'En ejecución',
+    aiUsage: 'IA: {cost} en {requests}',
+    aiUsageEstimated: 'IA: unos {cost} en {requests}',
+    aiUsageUnknown: 'IA: {requests}, precio desconocido',
+    aiRequests: { one: '{count} solicitud', other: '{count} solicitudes' },
+    aiCostUnknown: 'algunos precios desconocidos',
+    resetAiUsage: 'Restablecer'
   },
   assistant: {
     thisTab: { one: 'Esta pestaña ({count} fila)', other: 'Esta pestaña ({count} filas)' },
@@ -687,6 +693,15 @@ export const es: Messages<En> = {
     stopped: 'Detenido',
     emptyReply: 'La respuesta estaba vacía',
     noSafeStorage: 'Este equipo no puede guardar la clave de forma segura, así que no se guardó'
+  },
+  // ra.ai.complete/stream, as plugins see them (spec §15).
+  pluginAi: {
+    noProvider: 'Ningún proveedor de IA está listo: {reason}',
+    tooMany: 'Este plugin ya tiene {count} solicitudes de IA en curso; espera a que termine una',
+    noModel: 'No hay ningún modelo elegido en Configuración → Preferencias → Asistente',
+    modelNotEnabled:
+      'El modelo «{model}» no es uno de los marcados en Configuración → Preferencias → Asistente',
+    tooLarge: 'La solicitud es demasiado grande para el contexto del modelo'
   },
   providers: {
     noKey: 'No hay ninguna clave de API guardada',

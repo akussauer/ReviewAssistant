@@ -31,6 +31,15 @@ describe('mergeWithDefaults, community plugins', () => {
     expect(merged.communityPluginsWarned).toBe(false)
   })
 
+  it('keeps each valid plugin AI cost total, one bad entry dropping only itself', () => {
+    const good = { cost: 0.5, estimated: true, missing: false, requests: 3 }
+    const merged = mergeWithDefaults({
+      pluginAiCosts: { wc: good, broken: { cost: 'lots' }, 'Bad Id': good }
+    })
+    expect(merged.pluginAiCosts).toEqual({ wc: good })
+    expect(mergeWithDefaults({}).pluginAiCosts).toEqual({}) // a config from before
+  })
+
   it('keeps each valid plugin command hotkey that nothing else has', () => {
     const merged = mergeWithDefaults({
       pluginHotkeys: {

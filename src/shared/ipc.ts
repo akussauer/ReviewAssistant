@@ -57,6 +57,7 @@ export const IPC = {
   pluginsEndRestricted: 'plugins:end-restricted',
   pluginsRunnable: 'plugins:runnable',
   pluginsReportError: 'plugins:report-error',
+  pluginsResetAiUsage: 'plugins:reset-ai-usage',
   // The plugin API's main-side half (spec §15): only for plugins running now.
   pluginLoadData: 'plugin-api:load-data',
   pluginSaveData: 'plugin-api:save-data',
@@ -73,6 +74,8 @@ export const IPC = {
   pluginOpenDialog: 'plugin-api:open-dialog',
   pluginSaveDialog: 'plugin-api:save-dialog',
   pluginSetProviders: 'plugin-api:set-providers',
+  pluginAiComplete: 'plugin-api:ai-complete',
+  pluginAiCancel: 'plugin-api:ai-cancel',
   assistantStatus: 'assistant:status',
   assistantProviders: 'assistant:providers',
   assistantRecheck: 'assistant:recheck',
@@ -113,6 +116,8 @@ export const IPC = {
   activeThemeChanged: 'themes:active-changed',
   assistantStatusChanged: 'assistant:status-changed',
   assistantProvidersChanged: 'assistant:providers-changed',
+  pluginAiChunk: 'plugin-api:ai-chunk',
+  pluginsAiUsageChanged: 'plugins:ai-usage-changed',
   assistantChunk: 'assistant:chunk',
   claudeDesktopStatusChanged: 'claude-desktop:status-changed'
 } as const
@@ -627,7 +632,13 @@ export type PluginInfo = {
   // Why it can't run, in the UI language (e.g. "This is an Obsidian plugin"): listed, can
   // be deleted, can't be enabled.
   error?: string
+  aiUsage?: PluginAiUsage // what its ra.ai calls have cost so far, if it made any
 }
+
+// A plugin's running total of AI costs (ra.ai.complete/stream, spec §15), kept per plugin id.
+// estimated: some figures were worked out from token counts; missing: some calls had no
+// known price.
+export type PluginAiUsage = { cost: number; estimated: boolean; missing: boolean; requests: number }
 
 export type PluginsState = {
   community: boolean // Settings > Plugins > Community plugins (off by default)
@@ -693,6 +704,40 @@ export type PluginProviderInput = {
   models?: PluginProviderModel[]
   suggested?: string[] // model ids offered while the user has ticked none
 }
+// ra.ai.complete/stream as main gets it (spec §15): the conversation, and optionally one
+// of the models ticked in Preferences (default: the default model there).
+export type PluginAiMessage = { role: 'system' | 'user' | 'assistant'; content: string }
+export type PluginAiRequest = { messages: PluginAiMessage[]; model?: string }
+export type PluginAiResult = {
+  text: string
+  model: string
+  tokensIn: number | null // as the provider reports them
+  tokensOut: number | null
+  cost: number | null // USD; null = price unknown
+  costEstimated: boolean // worked out from token counts and list prices
+}
+export type PluginAiChunk = { requestId: string; text: string }
+
+// Why main refused a plugin's AI call, for plugins to act on (the message is translated,
+// the code isn't). Within apiVersion 1 codes are only added.
+export const AI_ERROR_CODES = [
+  'no-provider', // no provider ready: none chosen, no key, or its check failed
+  'no-model', // no model chosen in Preferences
+  'model-not-allowed', // `model` isn't one the user ticked
+  'too-large', // the request doesn't fit the model's context
+  'busy', // the plugin already has the most requests running at once
+  'not-running' // the plugin isn't running
+] as const
+export type AiErrorCode = (typeof AI_ERROR_CODES)[number]
+// Errors cross IPC as text only, so main puts the code in front: "[ai:busy] …".
+export const aiErrorText = (code: AiErrorCode, message: string): string => `[ai:${code}] ${message}`
+export function parseAiError(text: string): { code: AiErrorCode | null; message: string } {
+  const m = /^\[ai:([a-z-]+)\] ([\s\S]*)$/.exec(text)
+  const code =
+    m && (AI_ERROR_CODES as readonly string[]).includes(m[1]) ? (m[1] as AiErrorCode) : null
+  return code ? { code, message: m![2] } : { code: null, message: text }
+}
+
 export type PluginProviderModel = {
   id: string
   name?: string
@@ -799,6 +844,8 @@ export type Api = {
     openFolder(): Promise<void>
     runnable(): Promise<RunnablePlugin[]>
     reportError(report: PluginErrorReport): Promise<void>
+    resetAiUsage(id: string): Promise<PluginsState> // its AI cost total back to nothing
+    onAiUsageChange(cb: () => void): Unsubscribe // a plugin's AI total went up
   }
   columns: {
     create(input: ColumnCreateInput): Promise<Column[]>
@@ -868,6 +915,15 @@ export type Api = {
     saveDialog(id: string, input: PluginSaveDialogInput): Promise<string | null>
     // The plugin's AI providers, all of them each time ([] = none).
     setProviders(id: string, providers: PluginProviderInput[]): Promise<void>
+    // ra.ai: the reply's text arrives through onAiChunk while stream is true.
+    aiComplete(
+      id: string,
+      requestId: string,
+      request: PluginAiRequest,
+      stream: boolean
+    ): Promise<PluginAiResult>
+    aiCancel(id: string, requestId: string): Promise<void>
+    onAiChunk(cb: (chunk: PluginAiChunk) => void): Unsubscribe
   }
   // Claude Desktop connection: turned on with the claudeDesktop setting.
   claudeDesktop: {

@@ -1,8 +1,11 @@
 import type {
+  AiErrorCode,
   CellValue,
   ColumnType,
   ListStyle,
   PluginFsEntry,
+  PluginAiMessage,
+  PluginAiResult,
   PluginOpenDialogInput,
   PluginProviderInput,
   PluginProviderModel,
@@ -202,9 +205,30 @@ export type PluginFs = {
 
 // ---- AI (plan M12c)
 
-export type { PluginProviderInput, PluginProviderModel }
+export type { AiErrorCode, PluginProviderInput, PluginProviderModel }
+
+export type AiMessage = PluginAiMessage
+export type AiRequest = {
+  messages?: AiMessage[] // the conversation; or, for a single question:
+  prompt?: string // a user message (after `messages`, if both are given)
+  system?: string // instructions, sent first
+  // One of the models the user ticked in Preferences > Assistant; default: their default.
+  model?: string
+  signal?: AbortSignal // cancels the request, which then rejects with an AbortError
+}
+// What the reply cost is added to the plugin's total in Settings > Plugins.
+export type AiResult = PluginAiResult
 
 export type PluginAi = {
+  // Asks the model the user chose in Preferences, with their key (which stays with the
+  // app). When the app refuses, it rejects with an Error whose message is for the user
+  // (translated) and whose `code` (AiErrorCode) is for the plugin, e.g. 'no-provider' when
+  // none is set up: a plugin should work without one, as the app does with no API key.
+  // The provider's own errors (e.g. a refused key) have no code. Cancelling rejects with
+  // an error named 'AbortError'.
+  complete(request: AiRequest): Promise<AiResult>
+  // The same, with the reply's text passed to onText piece by piece as it arrives.
+  stream(request: AiRequest, onText: (text: string) => void): Promise<AiResult>
   // Adds an AI provider to Preferences > Assistant, next to the built-in ones: a
   // description of an OpenAI-compatible API (address, models, prices). The app does the
   // talking, and the key the user saves for it stays with the app: no `ra` call hands it
