@@ -5,6 +5,7 @@ import {
   PluginPathSchema,
   PluginRequestSchema,
   ProviderSchema,
+  SendInputSchema,
   SettingsSchema,
   TabUpdateSchema
 } from './schemas'
@@ -85,5 +86,30 @@ describe('PluginAiRequestSchema', () => {
     expect(ok({ messages: [] })).toBe(false)
     const big = { role: 'user', content: 'x'.repeat(5_000_000) }
     expect(ok({ messages: [big, big, big] })).toBe(false) // over 10 million characters
+  })
+})
+
+describe('skills in messages and tab views', () => {
+  const send = {
+    tabId: 1,
+    text: 'Hi',
+    rowIds: null,
+    fileIds: [],
+    model: 'm',
+    generation: 1
+  }
+  const skill = { name: 'Methods critic', plugin: 'Abstract summary', prompt: 'Be strict.' }
+  const ok = (s: object): boolean => SendInputSchema.safeParse({ ...send, skill: s }).success
+  it('takes a skill within its limits', () => {
+    expect(ok(skill)).toBe(true)
+    expect(ok({ ...skill, prompt: 'x'.repeat(20_001) })).toBe(false)
+    expect(ok({ ...skill, name: ' ' })).toBe(false)
+    expect(ok({ ...skill, name: 'x'.repeat(61) })).toBe(false)
+  })
+  it('keeps a tab’s chosen skill in its view', () => {
+    const view = (v: object): boolean => TabUpdateSchema.safeParse({ id: 1, view: v }).success
+    expect(view({ skill: 'sum/critic', skillName: 'Methods critic' })).toBe(true)
+    expect(view({ skill: null, skillName: null })).toBe(true)
+    expect(view({ skill: 'x'.repeat(201) })).toBe(false)
   })
 })

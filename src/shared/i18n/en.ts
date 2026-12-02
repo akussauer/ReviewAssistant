@@ -547,6 +547,12 @@ export const en = {
     thinking: 'Thinking…',
     usingTool: 'Using {tool}…',
     usedTools: 'Used: {names}',
+    chooseSkill: 'Skill…',
+    skillTooltip:
+      'Skill from {plugin}: sent as instructions with every message in this tab. {description}',
+    skillOff: '{name} (plugin off)',
+    skillOffTooltip: 'Its plugin is off, so it isn’t sent; it’s used again when the plugin is back',
+    sentWithSkill: 'Skill: {name}',
     attachTooltip: 'Attach .txt, .md or .pdf files to the next message',
     rowsChipTooltip:
       'The rows shown in this tab (after filters), with all columns. Remove it to leave them out of the next message.',

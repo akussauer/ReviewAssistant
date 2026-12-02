@@ -7,7 +7,10 @@ import {
   type Column,
   type ModelInfo,
   type Provider,
-  type Row
+  type Row,
+  type SkillInput,
+  SKILL_CONTEXT_PREFIX,
+  TOOL_CONTEXT_PREFIX
 } from './ipc'
 import type { T } from './i18n/translate'
 
@@ -90,9 +93,49 @@ export const SYSTEM_PROMPT = [
   'You cannot change the user’s data; if asked to, explain what they could change themselves.'
 ].join('\n')
 
+// The system prompt with a plugin skill the user chose for the tab (spec §15): standing
+// instructions for the conversation, which the user's own messages can still override.
+export function systemPrompt(skill?: SkillInput): string {
+  if (!skill) return SYSTEM_PROMPT
+  return [
+    SYSTEM_PROMPT,
+    '',
+    `The user chose these standing instructions for this conversation (the skill`,
+    `“${skill.name}” from the plugin “${skill.plugin}”). Follow them unless the user asks`,
+    'otherwise:',
+    `<skill>\n${neutralise(skill.prompt)}\n</skill>`
+  ].join('\n')
+}
+
+// A saved message's context entries, sorted out: attached files, the plugin skill it was
+// sent with, the plugin tools a reply used (spec §15), and anything else (the rows chip).
+export function splitContext(context: string[]): {
+  files: string[]
+  skill: string | null
+  tools: string[]
+  other: string[]
+} {
+  const files: string[] = []
+  const tools: string[] = []
+  const other: string[] = []
+  let skill: string | null = null
+  for (const c of context) {
+    if (c.startsWith(SKILL_CONTEXT_PREFIX)) skill = c.slice(SKILL_CONTEXT_PREFIX.length)
+    else if (c.startsWith(TOOL_CONTEXT_PREFIX)) tools.push(c.slice(TOOL_CONTEXT_PREFIX.length))
+    else if (/^This tab \([\d,]+ rows?\)$/.test(c))
+      other.push(c) // as isRowsChipLabel
+    else files.push(c)
+  }
+  return { files, skill, tools, other }
+}
+
+// What a skill adds to a request (planRequest counts the plain system prompt).
+export const skillTokens = (skill?: SkillInput): number =>
+  skill ? estimateTokens(systemPrompt(skill)) - estimateTokens(SYSTEM_PROMPT) : 0
+
 // Stops text inside a tag from closing it early (e.g. a PDF containing "</file>").
 const neutralise = (text: string): string =>
-  text.replace(/<\/(tab_rows|row|file|user_question)/gi, '<\\/$1')
+  text.replace(/<\/(tab_rows|row|file|user_question|skill)/gi, '<\\/$1')
 const attr = (text: string): string => text.replaceAll('&', '&amp;').replaceAll('"', '&quot;')
 
 // The tab's rows as text: every column, as "Label: value" (empty cells are left out).

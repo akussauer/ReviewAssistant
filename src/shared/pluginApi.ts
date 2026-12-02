@@ -232,6 +232,16 @@ export type PluginTool = PluginToolInput & {
   run(input: unknown, context: ToolContext): unknown
 }
 
+// A skill: standing instructions the user can choose for a tab's chat in the assistant
+// panel (e.g. "Critique the methods"). While chosen, it's sent with every message of that
+// tab as instructions the user's own messages can override.
+export type PluginSkill = {
+  id: string // unique within the plugin
+  name: string // shown in the panel's Skill list and on its chip
+  description?: string // shown as the chip's tooltip
+  prompt: string // the instructions, up to 20,000 characters
+}
+
 export type PluginAi = {
   // Asks the model the user chose in Preferences, with their key (which stays with the
   // app). When the app refuses, it rejects with an Error whose message is for the user
@@ -252,6 +262,9 @@ export type PluginAi = {
   // runs when the model asks for it, and the reply shows that it was used. The model sees
   // it as "<plugin id>__<name>" (64 characters at most).
   registerTool(tool: PluginTool): Dispose
+  // Offers a skill in the assistant panel. A tab that chose it keeps the choice while the
+  // plugin is off (its chip says so), and uses it again when the plugin is back.
+  registerSkill(skill: PluginSkill): Dispose
 }
 
 export type SettingsSection = {

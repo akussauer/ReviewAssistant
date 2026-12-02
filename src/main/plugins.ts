@@ -18,7 +18,7 @@ const PluginFile = z
 // A manifest without apiVersion is taken to be an Obsidian plugin.
 const ManifestSchema = z.object({
   id: z.string().min(1),
-  name: z.string().min(1),
+  name: z.string().trim().min(1).max(100), // shown in menus and sent with skills
   version: z.string().min(1),
   author: z.string().optional(),
   description: z.string().optional(),

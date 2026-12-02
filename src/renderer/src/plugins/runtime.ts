@@ -35,6 +35,7 @@ import {
   AcceleratorSchema,
   PluginAiRequestSchema,
   PluginProviderSchema,
+  PluginSkillSchema,
   PluginToolSchema
 } from '../../../shared/schemas'
 import { matchesHotkey } from '../lib/hotkeys'
@@ -67,6 +68,13 @@ export type RegisteredRowItem = From & {
   run(context: RowMenuContext): void
 }
 export type RegisteredStatusItem = From & { key: string; el: HTMLElement }
+// A skill for the assistant panel (ra.ai.registerSkill).
+export type RegisteredSkill = From & {
+  key: string // "<plugin id>/<skill id>", as in TabView.skill
+  name: string
+  description?: string
+  prompt: string
+}
 export type RegisteredPanel = From & {
   key: string // "<plugin id>/<panel id>", as in TabView.pluginPanel
   title: string
@@ -87,6 +95,7 @@ export type RuntimeState = {
   statusItems: RegisteredStatusItem[]
   panels: RegisteredPanel[]
   sections: RegisteredSection[]
+  skills: RegisteredSkill[]
   confirms: ConfirmRequest[] // the first is shown
 }
 
@@ -149,6 +158,7 @@ const EMPTY: RuntimeState = {
   statusItems: [],
   panels: [],
   sections: [],
+  skills: [],
   confirms: []
 }
 
@@ -672,6 +682,16 @@ export function createPluginRuntime(deps: Deps): PluginRuntime {
             // As for providers: a plugin unloaded while still served must say so itself.
             else if (!tools.length) main.setTools(info.id, []).catch(() => {})
           })
+        },
+        registerSkill(skill) {
+          const parsed = PluginSkillSchema.safeParse(skill)
+          if (!parsed.success)
+            throw new TypeError(`A skill is not valid: ${parsed.error.issues[0].message}`)
+          const { id, ...rest } = parsed.data
+          const key = `${info.id}/${id}`
+          if (!live) return noop
+          taken(store.getState().skills, key, 'Skill')
+          return track(add('skills', { ...from, key, ...rest }))
         },
         registerProvider(provider) {
           const parsed = PluginProviderSchema.safeParse(provider)

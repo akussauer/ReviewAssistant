@@ -29,6 +29,10 @@ createServer((req, res) => {
     req.on('end', async () => {
       const { messages, tools = [] } = JSON.parse(body)
       console.log('request:', JSON.stringify(messages).slice(0, 500), `(${tools.length} tools)`)
+      // The end of the instructions, where a plugin skill goes.
+      const system = messages.find((m) => m.role === 'system')?.content ?? ''
+      if (system.includes('<skill>'))
+        console.log('  skill:', system.slice(system.indexOf('<skill>')))
       const lastMessage = messages.at(-1)
       const last = messages.filter((m) => m.role === 'user').at(-1)?.content ?? ''
       res.writeHead(200, { 'content-type': 'text/event-stream' })

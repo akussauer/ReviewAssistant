@@ -7,11 +7,13 @@ import {
   planRequest,
   replyCost,
   rowsChipLabel,
-  SYSTEM_PROMPT,
+  skillTokens,
+  systemPrompt,
   type RowsContext,
   type Usage
 } from '../../shared/assistant'
 import {
+  SKILL_CONTEXT_PREFIX,
   TOOL_CONTEXT_PREFIX,
   type AssistantChunk,
   type AssistantSettings,
@@ -162,14 +164,23 @@ export function createChat(deps: ChatDeps): {
       tools.length
         ? estimateTokens(JSON.stringify(tools.map(({ title, ...x }) => (void title, x))))
         : 0
-    const plan = planRequest(history, estimateTokens(content) + toolTokens(), limit)
+    const plan = planRequest(
+      history,
+      estimateTokens(content) + toolTokens() + skillTokens(input.skill),
+      limit
+    )
     if (!plan.fits) {
       throw new Error(t('assistantMain.tooLarge'))
     }
 
     // Saved in English whatever the UI language: it's part of the file (the page knows it
     // as the chip by this wording, and shows the chip itself translated).
-    const context = [...(rows ? [rowsChipLabel(rows.count)] : []), ...files.map((f) => f.name)]
+    const context = [
+      ...(rows ? [rowsChipLabel(rows.count)] : []),
+      ...files.map((f) => f.name),
+      // The plugin skill it was sent with (spec §15), so the chat shows it.
+      ...(input.skill ? [SKILL_CONTEXT_PREFIX + input.skill.name] : [])
+    ]
     const user = addMessage(db, tab.id, { role: 'user', content: input.text, context })
     input.fileIds.forEach((id) => deps.attachments.remove(id)) // one-shot (spec §10)
 
@@ -179,7 +190,7 @@ export function createChat(deps: ChatDeps): {
       key: deps.key(settings.provider)
     }
     let convo: ChatMessageIn[] = [
-      { role: 'system' as const, content: SYSTEM_PROMPT },
+      { role: 'system' as const, content: systemPrompt(input.skill) },
       ...plan.kept,
       { role: 'user' as const, content }
     ]

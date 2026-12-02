@@ -238,6 +238,10 @@ export type TabView = {
   // The plugin panel open in this tab ("<plugin id>/<panel id>"; spec §15) and its width.
   pluginPanel?: string | null
   pluginPanelWidth?: number
+  // The plugin skill chosen for this tab's chat ("<plugin id>/<skill id>"; spec §15), and
+  // its name then, shown while its plugin is off.
+  skill?: string | null
+  skillName?: string | null
   [key: string]: unknown
 }
 
@@ -481,7 +485,15 @@ export type SendInput = {
   fileIds: string[]
   model: string
   generation: number // FileInfo.generation, so a send can't land in a newly opened file
+  skill?: SkillInput // the tab's chosen plugin skill, sent as standing instructions
 }
+
+// A plugin's skill (ra.ai.registerSkill, spec §15) as a message carries it.
+export type SkillInput = { name: string; plugin: string; prompt: string }
+export const SKILL_PROMPT_CHARS = 20_000
+// A saved user message's context entry for the skill it was sent with: "/skill:<name>"
+// (a file name can't contain "/").
+export const SKILL_CONTEXT_PREFIX = '/skill:'
 
 export type SendResult = {
   user: ChatMessage
@@ -495,8 +507,9 @@ export type SendResult = {
 export type AssistantChunk = { tabId: number; generation: number; text: string; tool?: string }
 
 // A saved assistant message's context entry for each plugin tool it used (spec §15): the
-// tool's title after this prefix, e.g. "tool:Abstract summary".
-export const TOOL_CONTEXT_PREFIX = 'tool:'
+// tool's title after this prefix, e.g. "/tool:Abstract summary". Context entries are
+// otherwise file names, which can't contain "/".
+export const TOOL_CONTEXT_PREFIX = '/tool:'
 
 // The Claude Desktop connection (spec §10.1). off: the switch is off, nothing listens ·
 // listening: Claude Desktop's extension can read the open review · failed: see reason.

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { SYSTEM_PROMPT } from '../../shared/assistant'
+import { SYSTEM_PROMPT, systemPrompt } from '../../shared/assistant'
 import { DEFAULT_SETTINGS, MAIN_TAB_ID, type ModelInfo } from '../../shared/ipc'
 import { clearMessages, listMessages } from '../db/messages'
 import { listRows, updateCell } from '../db/rows'
@@ -311,7 +311,7 @@ describe('chat with plugin tools (spec §15)', () => {
     expect(s.chunks).toContain('[Abstract summary]')
     expect(result.reply).toMatchObject({
       content: 'Let me look.\n\nIt is a pacing trial.',
-      context: ['tool:Abstract summary'],
+      context: ['/tool:Abstract summary'],
       tokensIn: 300,
       tokensOut: 30,
       cost: expect.closeTo(0.003, 9)
@@ -427,5 +427,54 @@ describe('chat with plugin tools (spec §15)', () => {
     stopped = () => s.chat.stop(MAIN_TAB_ID)
     const result = await send(s.chat)
     expect(result.reply?.content).toBe('Looking.\n\n*(stopped)*')
+  })
+})
+
+describe('chat with a plugin skill (spec §15)', () => {
+  it('sends the skill as standing instructions, and notes it on the message', async () => {
+    const s = setup([{ text: 'Weak randomisation.' }])
+    const skill = {
+      name: 'Methods critic',
+      plugin: 'Abstract summary',
+      prompt: 'Critique the methods.'
+    }
+    const result = await s.chat.send({
+      tabId: MAIN_TAB_ID,
+      text: 'What about study 1?',
+      rowIds: null,
+      fileIds: [],
+      model: 'm',
+      generation: 1,
+      skill
+    })
+    expect(s.sent[0][0]).toEqual({ role: 'system', content: systemPrompt(skill) })
+    expect(systemPrompt(skill)).toContain('<skill>\nCritique the methods.\n</skill>')
+    expect(result.user.context).toEqual(['/skill:Methods critic'])
+    // The next message without it: the plain system prompt again.
+    await s.chat.send({
+      tabId: MAIN_TAB_ID,
+      text: 'And 2?',
+      rowIds: null,
+      fileIds: [],
+      model: 'm',
+      generation: 1
+    })
+    expect(s.sent[1][0]).toEqual({ role: 'system', content: SYSTEM_PROMPT })
+  })
+
+  it('counts the skill toward the request’s size', async () => {
+    const s = setup([{ text: 'x' }], { models: () => [{ ...MODEL, contextLength: 5_000 }] })
+    const big = { name: 'Huge', plugin: 'P', prompt: 'x'.repeat(19_000) } // ~4,750 tokens
+    await expect(
+      s.chat.send({
+        tabId: MAIN_TAB_ID,
+        text: 'Hi',
+        rowIds: null,
+        fileIds: [],
+        model: 'm',
+        generation: 1,
+        skill: big
+      })
+    ).rejects.toThrow(/too large/i)
   })
 })

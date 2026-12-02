@@ -1,11 +1,13 @@
 import { createStore, type StoreApi } from 'zustand/vanilla'
-import type {
-  Api,
-  AssistantStatus,
-  ProviderInfo,
-  AttachedFile,
-  ChatMessage,
-  ModelInfo
+import {
+  SKILL_CONTEXT_PREFIX,
+  type Api,
+  type AssistantStatus,
+  type ProviderInfo,
+  type AttachedFile,
+  type ChatMessage,
+  type ModelInfo,
+  type SkillInput
 } from '../../../shared/ipc'
 
 // The chat panels' state (spec §10), kept apart from the review store: it's per tab, and
@@ -35,7 +37,14 @@ export type AssistantState = {
   resetForFile(generation: number | undefined): void
   refreshModels(): Promise<void>
   load(tabId: number): Promise<void>
-  send(input: { tabId: number; text: string; rowIds: number[]; model: string }): Promise<void>
+  // skill: the tab's chosen plugin skill (spec §15), sent as standing instructions.
+  send(input: {
+    tabId: number
+    text: string
+    rowIds: number[]
+    model: string
+    skill?: SkillInput
+  }): Promise<void>
   stop(tabId: number): void
   clear(tabId: number): Promise<void>
   attach(tabId: number): Promise<void>
@@ -134,11 +143,14 @@ export function createAssistantStore(api: Api): AssistantStore {
         }
       },
 
-      async send({ tabId, text, rowIds, model }) {
+      async send({ tabId, text, rowIds, model, skill }) {
         const { files, includeRows, sending } = chat(tabId)
         const gen = get().generation
         if (sending || gen === undefined) return
-        const context = files.map((f) => f.name)
+        const context = [
+          ...files.map((f) => f.name),
+          ...(skill ? [SKILL_CONTEXT_PREFIX + skill.name] : [])
+        ]
         patch(tabId, { sending: { question: text, context, reply: '', tool: null }, error: null })
         try {
           const result = await api.assistant.send({
@@ -147,7 +159,8 @@ export function createAssistantStore(api: Api): AssistantStore {
             rowIds: includeRows ? rowIds : null,
             fileIds: files.map((f) => f.id),
             model,
-            generation: gen
+            generation: gen,
+            ...(skill ? { skill } : {})
           })
           // Gone: another file was opened, or New chat was started meanwhile.
           if (gen !== get().generation || !chat(tabId).sending) return

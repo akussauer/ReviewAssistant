@@ -555,6 +555,13 @@ export const es: Messages<En> = {
     thinking: 'Pensando…',
     usingTool: 'Usando {tool}…',
     usedTools: 'Usado: {names}',
+    chooseSkill: 'Habilidad…',
+    skillTooltip:
+      'Habilidad de {plugin}: se envía como instrucciones con cada mensaje de esta pestaña. {description}',
+    skillOff: '{name} (plugin desactivado)',
+    skillOffTooltip:
+      'Su plugin está desactivado, así que no se envía; vuelve a usarse cuando el plugin vuelva',
+    sentWithSkill: 'Habilidad: {name}',
     attachTooltip: 'Adjuntar archivos .txt, .md o .pdf al próximo mensaje',
     rowsChipTooltip:
       'Las filas mostradas en esta pestaña (tras los filtros), con todas las columnas. Quítalo para no enviarlas con el próximo mensaje.',

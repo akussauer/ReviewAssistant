@@ -211,6 +211,8 @@ declare module "shared/ipc" {
         filters?: Record<string, string>;
         pluginPanel?: string | null;
         pluginPanelWidth?: number;
+        skill?: string | null;
+        skillName?: string | null;
         [key: string]: unknown;
     };
     export type Tab = {
@@ -400,7 +402,15 @@ declare module "shared/ipc" {
         fileIds: string[];
         model: string;
         generation: number;
+        skill?: SkillInput;
     };
+    export type SkillInput = {
+        name: string;
+        plugin: string;
+        prompt: string;
+    };
+    export const SKILL_PROMPT_CHARS = 20000;
+    export const SKILL_CONTEXT_PREFIX = "/skill:";
     export type SendResult = {
         user: ChatMessage;
         reply: ChatMessage | null;
@@ -413,7 +423,7 @@ declare module "shared/ipc" {
         text: string;
         tool?: string;
     };
-    export const TOOL_CONTEXT_PREFIX = "tool:";
+    export const TOOL_CONTEXT_PREFIX = "/tool:";
     export type ClaudeDesktopStatus = {
         state: 'off' | 'listening' | 'failed';
         reason?: string;
@@ -937,11 +947,18 @@ declare module "shared/pluginApi" {
     export type PluginTool = PluginToolInput & {
         run(input: unknown, context: ToolContext): unknown;
     };
+    export type PluginSkill = {
+        id: string;
+        name: string;
+        description?: string;
+        prompt: string;
+    };
     export type PluginAi = {
         complete(request: AiRequest): Promise<AiResult>;
         stream(request: AiRequest, onText: (text: string) => void): Promise<AiResult>;
         registerProvider(provider: PluginProviderInput): Dispose;
         registerTool(tool: PluginTool): Dispose;
+        registerSkill(skill: PluginSkill): Dispose;
     };
     export type SettingsSection = {
         render(el: HTMLElement): void | (() => void);

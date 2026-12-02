@@ -556,6 +556,13 @@ export const de: Messages<En> = {
     thinking: 'Denkt nach…',
     usingTool: 'Verwendet {tool}…',
     usedTools: 'Verwendet: {names}',
+    chooseSkill: 'Skill…',
+    skillTooltip:
+      'Skill von {plugin}: wird mit jeder Nachricht in diesem Tab als Anweisung gesendet. {description}',
+    skillOff: '{name} (Plugin aus)',
+    skillOffTooltip:
+      'Sein Plugin ist aus, daher wird er nicht gesendet; er gilt wieder, sobald das Plugin zurück ist',
+    sentWithSkill: 'Skill: {name}',
     attachTooltip: '.txt-, .md- oder .pdf-Dateien an die nächste Nachricht anhängen',
     rowsChipTooltip:
       'Die in diesem Tab angezeigten Zeilen (nach Filtern), mit allen Spalten. Entfernen Sie dies, um sie bei der nächsten Nachricht wegzulassen.',

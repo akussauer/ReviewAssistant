@@ -681,4 +681,24 @@ describe('the plugin runtime', () => {
       })
     )
   })
+
+  it('lists skills for the assistant panel until the plugin unloads', () => {
+    const { runtime } = setup()
+    const { app, dispose } = runtime.createApp(info('sum'), BASE, () => {})
+    const skill = { id: 'critic', name: 'Methods critic', prompt: 'Critique the methods.' }
+    app.ai.registerSkill(skill)
+    expect(runtime.store.getState().skills).toEqual([
+      {
+        pluginId: 'sum',
+        pluginName: 'Plugin sum',
+        key: 'sum/critic',
+        name: 'Methods critic',
+        prompt: 'Critique the methods.'
+      }
+    ])
+    expect(() => app.ai.registerSkill(skill)).toThrow('already registered')
+    expect(() => app.ai.registerSkill({ ...skill, id: 'x', prompt: ' ' })).toThrow('needs a prompt')
+    dispose()
+    expect(runtime.store.getState().skills).toEqual([])
+  })
 })

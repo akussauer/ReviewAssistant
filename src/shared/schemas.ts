@@ -13,6 +13,7 @@ import {
   HOTKEY_NAMES,
   MARKDOWN_KINDS,
   BUILTIN_PROVIDERS,
+  SKILL_PROMPT_CHARS,
   MAX_SPELLCHECK_LANGUAGES,
   type PluginAiRequest,
   type PluginProviderInput,
@@ -108,7 +109,9 @@ const View = z.looseObject({
   search: z.string().max(2000).optional(),
   filters: z.record(z.string(), z.string().max(2000)).optional(),
   pluginPanel: z.string().max(200).nullable().optional(),
-  pluginPanelWidth: z.number().int().min(0).max(10_000).optional()
+  pluginPanelWidth: z.number().int().min(0).max(10_000).optional(),
+  skill: z.string().max(200).nullable().optional(),
+  skillName: z.string().max(60).nullable().optional()
 }) satisfies z.ZodType<TabView>
 
 export const TabCreateSchema = z.object({
@@ -268,8 +271,23 @@ export const SendInputSchema = z.object({
   rowIds: IdList.nullable(),
   fileIds: z.array(z.string().uuid()).max(50),
   model: ModelId,
-  generation: z.number().int()
+  generation: z.number().int(),
+  skill: z
+    .object({
+      name: z.string().trim().min(1).max(60),
+      plugin: z.string().trim().min(1).max(200),
+      prompt: z.string().trim().min(1).max(SKILL_PROMPT_CHARS)
+    })
+    .optional()
 }) satisfies z.ZodType<SendInput>
+
+// ra.ai.registerSkill (spec §15): checked in the page when a plugin registers one.
+export const PluginSkillSchema = z.object({
+  id: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/, 'Not a skill id'),
+  name: z.string().trim().min(1, 'A skill needs a name').max(60),
+  description: z.string().trim().max(300).optional(),
+  prompt: z.string().trim().min(1, 'A skill needs a prompt').max(SKILL_PROMPT_CHARS)
+})
 
 export const FileIdSchema = z.string().uuid()
 

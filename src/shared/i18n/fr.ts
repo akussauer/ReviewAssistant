@@ -563,6 +563,13 @@ export const fr: Messages<En> = {
     thinking: 'Réflexion…',
     usingTool: 'Utilise {tool}…',
     usedTools: 'Utilisé : {names}',
+    chooseSkill: 'Compétence…',
+    skillTooltip:
+      'Compétence de {plugin} : envoyée comme consignes avec chaque message de cet onglet. {description}',
+    skillOff: '{name} (plugin désactivé)',
+    skillOffTooltip:
+      'Son plugin est désactivé, elle n’est donc pas envoyée ; elle reprend dès que le plugin est de retour',
+    sentWithSkill: 'Compétence : {name}',
     attachTooltip: 'Joindre des fichiers .txt, .md ou .pdf au prochain message',
     rowsChipTooltip:
       'Les lignes affichées dans cet onglet (après filtres), avec toutes les colonnes. Retirez-le pour ne pas les envoyer avec le prochain message.',
