@@ -79,7 +79,9 @@ declare module "shared/ipc" {
         readonly pluginFsMkdir: "plugin-api:fs-mkdir";
         readonly pluginOpenDialog: "plugin-api:open-dialog";
         readonly pluginSaveDialog: "plugin-api:save-dialog";
+        readonly pluginSetProviders: "plugin-api:set-providers";
         readonly assistantStatus: "assistant:status";
+        readonly assistantProviders: "assistant:providers";
         readonly assistantRecheck: "assistant:recheck";
         readonly assistantTest: "assistant:test";
         readonly assistantHasKey: "assistant:has-key";
@@ -116,6 +118,7 @@ declare module "shared/ipc" {
         readonly notice: "ui:notice";
         readonly activeThemeChanged: "themes:active-changed";
         readonly assistantStatusChanged: "assistant:status-changed";
+        readonly assistantProvidersChanged: "assistant:providers-changed";
         readonly assistantChunk: "assistant:chunk";
         readonly claudeDesktopStatusChanged: "claude-desktop:status-changed";
     };
@@ -316,8 +319,23 @@ declare module "shared/ipc" {
     export type MarkdownKind = (typeof MARKDOWN_KINDS)[number];
     export const HOTKEY_NAMES: readonly ["newRow", "newColumn", "saveAs", "toggleAssistant"];
     export type HotkeyName = (typeof HOTKEY_NAMES)[number];
-    export const PROVIDERS: readonly ["openrouter", "anthropic", "openai", "ollama"];
-    export type Provider = (typeof PROVIDERS)[number];
+    export const BUILTIN_PROVIDERS: readonly ["openrouter", "anthropic", "openai", "ollama"];
+    export type BuiltinProvider = (typeof BUILTIN_PROVIDERS)[number];
+    export type Provider = string;
+    export const isBuiltinProvider: (id: string) => id is BuiltinProvider;
+    export type ProviderInfo = {
+        id: Provider;
+        name: string;
+        needsKey: boolean;
+        addressEditable: boolean;
+        defaultBaseUrl: string;
+        keyUrl: string | null;
+        suggested: string[];
+        plugin: {
+            id: string;
+            name: string;
+        } | null;
+    };
     export type AssistantSettings = {
         provider: Provider;
         baseUrl: string;
@@ -512,6 +530,22 @@ declare module "shared/ipc" {
         defaultPath?: string;
         filters?: PluginFileFilter[];
     };
+    export type PluginProviderInput = {
+        id: string;
+        name: string;
+        baseUrl: string;
+        needsKey?: boolean;
+        keyUrl?: string;
+        models?: PluginProviderModel[];
+        suggested?: string[];
+    };
+    export type PluginProviderModel = {
+        id: string;
+        name?: string;
+        contextLength?: number;
+        priceIn?: number;
+        priceOut?: number;
+    };
     export type Unsubscribe = () => void;
     export type Api = {
         file: {
@@ -614,6 +648,8 @@ declare module "shared/ipc" {
         assistant: {
             status(): Promise<AssistantStatus>;
             recheck(): Promise<AssistantStatus>;
+            providers(): Promise<ProviderInfo[]>;
+            onProvidersChange(cb: (providers: ProviderInfo[]) => void): Unsubscribe;
             onStatusChange(cb: (status: AssistantStatus) => void): Unsubscribe;
             test(input: ConnectionInput): Promise<TestResult>;
             hasKey(provider: Provider): Promise<boolean>;
@@ -643,6 +679,7 @@ declare module "shared/ipc" {
             fsMkdir(id: string, path: string): Promise<void>;
             openDialog(id: string, input: PluginOpenDialogInput): Promise<string[] | null>;
             saveDialog(id: string, input: PluginSaveDialogInput): Promise<string | null>;
+            setProviders(id: string, providers: PluginProviderInput[]): Promise<void>;
         };
         claudeDesktop: {
             status(): Promise<ClaudeDesktopStatus>;
@@ -655,7 +692,7 @@ declare module "shared/ipc" {
     };
 }
 declare module "shared/pluginApi" {
-    import type { CellValue, ColumnType, ListStyle, PluginFsEntry, PluginOpenDialogInput, PluginRequestInput, PluginSaveDialogInput, TabType } from "shared/ipc";
+    import type { CellValue, ColumnType, ListStyle, PluginFsEntry, PluginOpenDialogInput, PluginProviderInput, PluginProviderModel, PluginRequestInput, PluginSaveDialogInput, TabType } from "shared/ipc";
     export type Dispose = () => void;
     export type PluginColumn = {
         readonly id: number;
@@ -806,6 +843,10 @@ declare module "shared/pluginApi" {
         exists(path: string): Promise<boolean>;
         mkdir(path: string): Promise<void>;
     };
+    export type { PluginProviderInput, PluginProviderModel };
+    export type PluginAi = {
+        registerProvider(provider: PluginProviderInput): Dispose;
+    };
     export type SettingsSection = {
         render(el: HTMLElement): void | (() => void);
     };
@@ -832,6 +873,7 @@ declare module "shared/pluginApi" {
         readonly fileStorage: PluginFileStorage;
         requestUrl(request: string | RequestUrlParam): Promise<RequestUrlResponse>;
         readonly fs: PluginFs;
+        readonly ai: PluginAi;
     };
     export type PluginManifest = {
         readonly id: string;

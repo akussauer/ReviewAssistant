@@ -4,6 +4,8 @@ import type {
   ListStyle,
   PluginFsEntry,
   PluginOpenDialogInput,
+  PluginProviderInput,
+  PluginProviderModel,
   PluginRequestInput,
   PluginSaveDialogInput,
   TabType
@@ -198,6 +200,19 @@ export type PluginFs = {
   mkdir(path: string): Promise<void> // with any missing parent folders
 }
 
+// ---- AI (plan M12c)
+
+export type { PluginProviderInput, PluginProviderModel }
+
+export type PluginAi = {
+  // Adds an AI provider to Preferences > Assistant, next to the built-in ones: a
+  // description of an OpenAI-compatible API (address, models, prices). The app does the
+  // talking, and the key the user saves for it stays with the app: no `ra` call hands it
+  // to the plugin, and it's only sent to the address the provider had when it was saved.
+  // Its id in the app's settings is "<plugin id>/<provider id>".
+  registerProvider(provider: PluginProviderInput): Dispose
+}
+
 export type SettingsSection = {
   // Shown under the plugin's name in Settings > Plugins while that dialog is open.
   // May return a clean-up, run when the dialog closes.
@@ -230,6 +245,7 @@ export type PluginApp = {
   // Network requests through the app, without the page's CORS limits (like Obsidian's).
   requestUrl(request: string | RequestUrlParam): Promise<RequestUrlResponse>
   readonly fs: PluginFs
+  readonly ai: PluginAi
 }
 
 export type PluginManifest = {

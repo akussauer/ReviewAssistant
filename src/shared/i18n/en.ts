@@ -403,6 +403,10 @@ export const en = {
       openai: 'OpenAI-compatible',
       ollama: 'Ollama (on this computer)'
     },
+    pluginProvider: '{name} (plugin: {plugin})',
+    pluginProviderSame: '{name} (plugin)',
+    missingProvider: '{id} (not available: its plugin is off or no longer adds it)',
+    getKey: 'Get a key',
     address: 'Address',
     key: 'API key',
     remove: 'Remove',
@@ -659,6 +663,8 @@ export const en = {
   // The assistant, as main reports it (spec §10).
   assistantMain: {
     noKey: 'No API key. Set one in Settings → Preferences.',
+    addressChanged:
+      'The provider’s address has changed since its key was saved. Enter the key again in Settings → Preferences.',
     checkFailed: 'Key check failed: {reason}',
     connected: 'Connected',
     unavailable: 'The assistant is not available',
@@ -685,6 +691,8 @@ export const en = {
     answered: 'The provider answered {status}',
     unreachable: 'Could not reach {host}',
     emptyBody: 'The provider sent an empty reply',
+    unavailable:
+      'The provider “{id}” isn’t available: the plugin that adds it is off, or no longer adds it',
     reportedError: 'The provider reported an error',
     notAllowed: 'This key isn’t allowed to use that model',
     noSuchModel: 'Anthropic doesn’t offer that model',

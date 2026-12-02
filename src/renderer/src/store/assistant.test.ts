@@ -47,6 +47,8 @@ function setup(): Setup {
   const assistant = {
     status: vi.fn(async (): Promise<AssistantStatus> => ({ state: 'ok', provider: 'openrouter' })),
     onStatusChange: vi.fn(() => () => {}),
+    providers: vi.fn(async () => []),
+    onProvidersChange: vi.fn(() => () => {}),
     onChunk: vi.fn((cb: (c: AssistantChunk) => void) => {
       chunk = cb
       return () => {}

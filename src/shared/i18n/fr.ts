@@ -414,6 +414,10 @@ export const fr: Messages<En> = {
       openai: 'Compatible OpenAI',
       ollama: 'Ollama (sur cet ordinateur)'
     },
+    pluginProvider: '{name} (plugin : {plugin})',
+    pluginProviderSame: '{name} (plugin)',
+    missingProvider: '{id} (indisponible : son plugin est désactivé ou ne l’ajoute plus)',
+    getKey: 'Obtenir une clé',
     address: 'Adresse',
     key: 'Clé d’API',
     remove: 'Supprimer',
@@ -672,6 +676,8 @@ export const fr: Messages<En> = {
   },
   assistantMain: {
     noKey: 'Aucune clé d’API. Définissez-en une dans Paramètres → Préférences.',
+    addressChanged:
+      'L’adresse du fournisseur a changé depuis l’enregistrement de sa clé. Saisissez de nouveau la clé dans Paramètres → Préférences.',
     checkFailed: 'La vérification de la clé a échoué : {reason}',
     connected: 'Connecté',
     unavailable: 'L’assistant n’est pas disponible',
@@ -699,6 +705,8 @@ export const fr: Messages<En> = {
     answered: 'Le fournisseur a répondu {status}',
     unreachable: 'Impossible de joindre {host}',
     emptyBody: 'Le fournisseur a envoyé une réponse vide',
+    unavailable:
+      'Le fournisseur « {id} » n’est pas disponible : le plugin qui l’ajoute est désactivé ou ne l’ajoute plus',
     reportedError: 'Le fournisseur a signalé une erreur',
     notAllowed: 'Cette clé n’est pas autorisée à utiliser ce modèle',
     noSuchModel: 'Anthropic ne propose pas ce modèle',

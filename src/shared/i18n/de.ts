@@ -410,6 +410,10 @@ export const de: Messages<En> = {
       openai: 'OpenAI-kompatibel',
       ollama: 'Ollama (auf diesem Computer)'
     },
+    pluginProvider: '{name} (Plugin: {plugin})',
+    pluginProviderSame: '{name} (Plugin)',
+    missingProvider: '{id} (nicht verfügbar: sein Plugin ist aus oder fügt ihn nicht mehr hinzu)',
+    getKey: 'Schlüssel holen',
     address: 'Adresse',
     key: 'API-Schlüssel',
     remove: 'Entfernen',
@@ -665,6 +669,8 @@ export const de: Messages<En> = {
   },
   assistantMain: {
     noKey: 'Kein API-Schlüssel. Legen Sie einen unter Einstellungen → Optionen fest.',
+    addressChanged:
+      'Die Adresse des Anbieters hat sich geändert, seit sein Schlüssel gespeichert wurde. Geben Sie den Schlüssel unter Einstellungen → Optionen erneut ein.',
     checkFailed: 'Schlüsselprüfung fehlgeschlagen: {reason}',
     connected: 'Verbunden',
     unavailable: 'Der Assistent ist nicht verfügbar',
@@ -692,6 +698,8 @@ export const de: Messages<En> = {
     answered: 'Der Anbieter antwortete mit {status}',
     unreachable: '{host} ist nicht erreichbar',
     emptyBody: 'Der Anbieter hat eine leere Antwort gesendet',
+    unavailable:
+      'Der Anbieter „{id}“ ist nicht verfügbar: Das Plugin, das ihn hinzufügt, ist aus oder fügt ihn nicht mehr hinzu',
     reportedError: 'Der Anbieter hat einen Fehler gemeldet',
     notAllowed: 'Dieser Schlüssel darf dieses Modell nicht verwenden',
     noSuchModel: 'Anthropic bietet dieses Modell nicht an',

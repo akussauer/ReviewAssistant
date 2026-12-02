@@ -3,6 +3,7 @@ import {
   fixedShortcut,
   type Api,
   type FileInfo,
+  type PluginProviderInput,
   type PluginRequestResult,
   type RunnablePlugin,
   type Settings,
@@ -22,7 +23,7 @@ import {
   type RowMenuContext,
   PLUGIN_EVENTS
 } from '../../../shared/pluginApi'
-import { AcceleratorSchema } from '../../../shared/schemas'
+import { AcceleratorSchema, PluginProviderSchema } from '../../../shared/schemas'
 import { matchesHotkey } from '../lib/hotkeys'
 import type { ReviewStore } from '../store/review'
 import {
@@ -322,6 +323,12 @@ export function createPluginRuntime(deps: Deps): PluginRuntime {
     }
     const utf8 = new TextEncoder()
 
+    // The plugin's AI providers; main gets the whole list after each change.
+    const providers: PluginProviderInput[] = []
+    const sendProviders = (): void => {
+      main.setProviders(info.id, [...providers]).catch(onError)
+    }
+
     const app: PluginApp = Object.freeze({
       apiVersion: base.apiVersion,
       appVersion: base.appVersion,
@@ -478,6 +485,26 @@ export function createPluginRuntime(deps: Deps): PluginRuntime {
         list: async (path: string) => main.fsList(info.id, path),
         exists: async (path: string) => main.fsExists(info.id, path),
         mkdir: async (path: string) => main.fsMkdir(info.id, path)
+      }),
+      ai: Object.freeze({
+        registerProvider(provider) {
+          const parsed = PluginProviderSchema.safeParse(provider)
+          if (!parsed.success)
+            throw new TypeError(`A provider is not valid: ${parsed.error.issues[0].message}`)
+          const entry = parsed.data
+          if (!live) return noop
+          if (providers.some((p) => p.id === entry.id))
+            throw new Error(`Provider "${entry.id}" is already registered`)
+          providers.push(entry)
+          sendProviders()
+          return track(() => {
+            providers.splice(providers.indexOf(entry), 1)
+            if (live) sendProviders()
+            // Unloading: main drops them itself when it stops serving the plugin, but a
+            // plugin unloaded while still enabled (e.g. its onload failed) is still served.
+            else if (!providers.length) main.setProviders(info.id, []).catch(() => {})
+          })
+        }
       }),
       settings: Object.freeze({
         addSection(section) {

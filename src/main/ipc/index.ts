@@ -28,6 +28,7 @@ import {
   PluginRequestSchema,
   PluginSaveDataSchema,
   PluginSaveDialogSchema,
+  PluginSetProvidersSchema,
   ProviderSchema,
   RowCreateSchema,
   SearchBarSchema,
@@ -130,11 +131,13 @@ import {
   pluginOpenDialog,
   pluginRequest,
   pluginSaveDialog,
-  savePluginData
+  savePluginData,
+  setProviders
 } from '../pluginApi'
 import {
   assistantStatus,
   attachDialog,
+  providers,
   cachedModels,
   clear,
   detach,
@@ -245,6 +248,9 @@ export function registerIpc({ dev }: { dev: boolean }): void {
   handle(IPC.pluginSaveDialog, PluginSaveDialogSchema, ({ id, input }) =>
     pluginSaveDialog(id, input)
   )
+  handle(IPC.pluginSetProviders, PluginSetProvidersSchema, ({ id, providers }) =>
+    setProviders(id, providers)
+  )
 
   // ---- Columns
   handle(IPC.columnsCreate, ColumnCreateSchema, (input) => createColumn(getDb(), input))
@@ -293,6 +299,7 @@ export function registerIpc({ dev }: { dev: boolean }): void {
 
   // ---- Assistant (read-only: none of these change rows or columns)
   handle(IPC.assistantStatus, NoInput, assistantStatus)
+  handle(IPC.assistantProviders, NoInput, providers)
   handle(IPC.assistantRecheck, NoInput, recheck)
   handle(IPC.assistantTest, ConnectionInputSchema, testConnection)
   handle(IPC.assistantHasKey, ProviderSchema, hasKey)

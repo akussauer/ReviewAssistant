@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_SETTINGS } from './ipc'
-import { PluginPathSchema, PluginRequestSchema, SettingsSchema, TabUpdateSchema } from './schemas'
+import {
+  PluginPathSchema,
+  PluginRequestSchema,
+  ProviderSchema,
+  SettingsSchema,
+  TabUpdateSchema
+} from './schemas'
 
 describe('TabUpdateSchema view', () => {
   it('keeps unknown view keys, so newer settings survive', () => {
@@ -59,5 +65,13 @@ describe('plugin API inputs', () => {
     expect(req({ url: 'https://x.org', body: new Uint8Array([1]) })).toBe(true)
     expect(req({ url: 'file:///C:/secret.txt' })).toBe(false)
     expect(req({ url: 'https://x.org', method: 'GET /evil' })).toBe(false)
+  })
+})
+
+describe('ProviderSchema', () => {
+  it('takes the built-in providers and plugins’ "<plugin>/<provider>"', () => {
+    const ok = (id: string): boolean => ProviderSchema.safeParse(id).success
+    expect(['openrouter', 'ollama', 'deepseek/deepseek', 'my-plugin/v2.chat'].every(ok)).toBe(true)
+    expect(['openrouterx', 'deepseek', 'Deep/x', 'a/b/c', '../x', 'ds/'].some(ok)).toBe(false)
   })
 })

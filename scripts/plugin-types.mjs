@@ -11,7 +11,9 @@ import ts from 'typescript'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 // Each example is a copy of the template, so each has its own.
-export const exampleDirs = ['plugin-template', 'word-count'].map((d) => join(root, 'examples', d))
+export const exampleDirs = ['plugin-template', 'word-count', 'deepseek'].map((d) =>
+  join(root, 'examples', d)
+)
 export const typesFiles = exampleDirs.map((d) => join(d, 'review-assistant.d.ts'))
 
 // The apiVersion these types describe, as the app's source has it.

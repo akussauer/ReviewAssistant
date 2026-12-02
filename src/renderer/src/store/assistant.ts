@@ -2,6 +2,7 @@ import { createStore, type StoreApi } from 'zustand/vanilla'
 import type {
   Api,
   AssistantStatus,
+  ProviderInfo,
   AttachedFile,
   ChatMessage,
   ModelInfo
@@ -24,6 +25,7 @@ export type TabChat = {
 
 export type AssistantState = {
   status: AssistantStatus | null
+  providers: ProviderInfo[] // built-in, then plugins' (spec §15)
   models: ModelInfo[]
   chats: Record<number, TabChat>
   generation: number | undefined // of the file these chats belong to
@@ -67,6 +69,7 @@ export function createAssistantStore(api: Api): AssistantStore {
 
     return {
       status: null,
+      providers: [],
       models: [],
       chats: {},
       generation: undefined,
@@ -83,6 +86,11 @@ export function createAssistantStore(api: Api): AssistantStore {
           .then(setStatus)
           .catch((err) => console.error('Could not read the assistant status', err))
         const offStatus = api.assistant.onStatusChange(setStatus)
+        api.assistant
+          .providers()
+          .then((providers) => set({ providers }))
+          .catch((err) => console.error('Could not read the AI providers', err))
+        const offProviders = api.assistant.onProvidersChange((providers) => set({ providers }))
         const offChunk = api.assistant.onChunk(({ tabId, generation, text }) => {
           const sending = get().chats[tabId]?.sending
           if (generation !== get().generation || !sending) return
@@ -90,6 +98,7 @@ export function createAssistantStore(api: Api): AssistantStore {
         })
         return () => {
           offStatus()
+          offProviders()
           offChunk()
         }
       },

@@ -2,35 +2,40 @@ import { z } from 'zod'
 import type { Usage } from '../../shared/assistant'
 import type { ModelInfo, Provider } from '../../shared/ipc'
 import { checkAnthropic, fetchAnthropicModels, streamAnthropic } from './anthropic'
+import { providerSpec, type ProviderSpec } from './registry'
 import { t } from '../i18n'
 
-// Talking to the model providers over HTTP (spec §10). No SDK: all three speak the OpenAI
-// chat-completions format, so plain fetch() plus a small stream reader is enough. Replies
-// from the network are untrusted, so they are checked with Zod like IPC input.
-
-export const DEFAULT_BASE_URL: Record<Provider, string> = {
-  openrouter: 'https://openrouter.ai/api/v1',
-  anthropic: 'https://api.anthropic.com',
-  openai: 'https://api.openai.com/v1',
-  ollama: 'http://localhost:11434'
-}
-
-export const needsKey = (provider: Provider): boolean => provider !== 'ollama'
+// Talking to the model providers over HTTP (spec §10). No SDK: all but Anthropic (and
+// every plugin's provider) speak the OpenAI chat-completions format, so plain fetch()
+// plus a small stream reader is enough. Replies from the network are untrusted, so they
+// are checked with Zod like IPC input.
 
 export type Connection = { provider: Provider; baseUrl: string; key: string | null }
 
+// The provider's description (registry.ts). A plugin's provider is gone while its plugin
+// is off; the setting is kept for when it's back.
+export function specOf(provider: Provider): ProviderSpec {
+  const spec = providerSpec(provider)
+  if (!spec) throw new Error(t('providers.unavailable', { id: provider }))
+  return spec
+}
+
+export const needsKey = (provider: Provider): boolean => providerSpec(provider)?.needsKey ?? true
+
 // The address the OpenAI-format endpoints live under.
 function apiBase(conn: Connection): string {
-  const root = (conn.baseUrl.trim() || DEFAULT_BASE_URL[conn.provider]).replace(/\/+$/, '')
+  const spec = specOf(conn.provider)
+  const typed = spec.addressEditable ? conn.baseUrl.trim() : ''
+  const root = (typed || spec.defaultBaseUrl).replace(/\/+$/, '')
   // Ollama's own API is at the root; its OpenAI-compatible one under /v1.
-  return conn.provider === 'ollama' && !root.endsWith('/v1') ? `${root}/v1` : root
+  return spec.kind === 'ollama' && !root.endsWith('/v1') ? `${root}/v1` : root
 }
 
 function headers(conn: Connection): Record<string, string> {
   const h: Record<string, string> = { 'Content-Type': 'application/json' }
   if (conn.key) h.Authorization = `Bearer ${conn.key}`
   // OpenRouter shows these in its dashboard (optional).
-  if (conn.provider === 'openrouter') h['X-Title'] = 'Review Assistant'
+  if (specOf(conn.provider).kind === 'openrouter') h['X-Title'] = 'Review Assistant'
   return h
 }
 
@@ -86,9 +91,10 @@ const TIMEOUT_MS = 15_000
 // The key check (spec §10): a free call, never a chat request. OpenRouter has a key-info
 // endpoint; the others list their models (Ollama: is the server running?).
 export async function checkConnection(conn: Connection, fetchFn: Fetch = fetch): Promise<void> {
-  if (needsKey(conn.provider) && !conn.key) throw new Error(t('providers.noKey'))
-  if (conn.provider === 'anthropic') return checkAnthropic(conn, fetchFn)
-  const path = conn.provider === 'openrouter' ? '/key' : '/models'
+  const spec = specOf(conn.provider)
+  if (spec.needsKey && !conn.key) throw new Error(t('providers.noKey'))
+  if (spec.kind === 'anthropic') return checkAnthropic(conn, fetchFn)
+  const path = spec.kind === 'openrouter' ? '/key' : '/models'
   await request(conn, path, fetchFn, { signal: AbortSignal.timeout(TIMEOUT_MS) })
 }
 
@@ -113,12 +119,13 @@ const price = (s: string | undefined): number | null => {
 }
 
 export async function fetchModels(conn: Connection, fetchFn: Fetch = fetch): Promise<ModelInfo[]> {
-  if (conn.provider === 'anthropic')
+  const spec = specOf(conn.provider)
+  if (spec.kind === 'anthropic')
     return (await fetchAnthropicModels(conn, fetchFn)).sort((a, b) => a.id.localeCompare(b.id))
   const res = await request(conn, '/models', fetchFn, { signal: AbortSignal.timeout(TIMEOUT_MS) })
   const body: unknown = await res.json()
   let models: ModelInfo[]
-  if (conn.provider === 'openrouter') {
+  if (spec.kind === 'openrouter') {
     models = OpenRouterModels.parse(body).data.map((m) => ({
       id: m.id,
       name: m.name ?? m.id,
@@ -128,7 +135,7 @@ export async function fetchModels(conn: Connection, fetchFn: Fetch = fetch): Pro
     }))
   } else {
     // An OpenAI-compatible list has ids only. Ollama's models run locally: free.
-    const free = conn.provider === 'ollama' ? 0 : null
+    const free = spec.kind === 'ollama' ? 0 : null
     models = OpenAiModels.parse(body).data.map((m) => ({
       id: m.id,
       name: m.id,
@@ -137,6 +144,7 @@ export async function fetchModels(conn: Connection, fetchFn: Fetch = fetch): Pro
       priceOut: free
     }))
   }
+  // As the provider lists them; a plugin's details are added by the caller (assistant.ts).
   return models.sort((a, b) => a.id.localeCompare(b.id))
 }
 
@@ -152,7 +160,7 @@ export async function* streamChat(
   signal: AbortSignal,
   fetchFn: Fetch = fetch
 ): AsyncGenerator<StreamPart> {
-  if (conn.provider === 'anthropic')
+  if (specOf(conn.provider).kind === 'anthropic')
     return yield* streamAnthropic(conn, model, messages, signal, fetchFn)
   const body: Record<string, unknown> = {
     model,

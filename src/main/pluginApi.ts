@@ -14,6 +14,7 @@ import { join, resolve } from 'path'
 import type {
   PluginFsEntry,
   PluginOpenDialogInput,
+  PluginProviderInput,
   PluginRequestInput,
   PluginRequestResult,
   PluginSaveDialogInput
@@ -22,7 +23,8 @@ import { deletePluginValue, getPluginValue, pluginKeys, setPluginValue } from '.
 import { samePath } from './config'
 import { dialog } from './dialogs'
 import { log } from './log'
-import { pluginsRoot, runningFolder } from './pluginHost'
+import { setPluginProviders } from './llm/registry'
+import { onPluginsStopped, pluginsRoot, runningFolder, runningName } from './pluginHost'
 import { currentFile, getDb, liveWindow } from './review'
 
 // The plugin API's main-side half (spec §15): what plugins can't do from the page, done
@@ -42,6 +44,18 @@ function running(id: string): string {
   if (!folder) throw new Error(`Plugin "${id}" is not running`)
   return folder
 }
+
+// ---- ra.ai.registerProvider: descriptions only; the app does the talking (registry.ts)
+
+// Only while running (not during the unload grace): nothing new is added on the way out.
+export function setProviders(id: string, providers: PluginProviderInput[]): void {
+  const name = runningName(id)
+  if (!name) throw new Error(`Plugin "${id}" is not running`)
+  setPluginProviders({ id, name }, providers)
+}
+
+// A plugin that stops takes its providers with it (its keys are kept, like its settings).
+onPluginsStopped((ids) => ids.forEach((id) => setPluginProviders({ id, name: id }, [])))
 
 // ---- ra.storage: <userData>/Plugins/<folder>/data.json
 

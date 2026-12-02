@@ -1,5 +1,14 @@
 import { displayText } from './conversion'
-import type { AssistantSettings, ChatMessage, Column, ModelInfo, Provider, Row } from './ipc'
+import {
+  isBuiltinProvider,
+  type AssistantSettings,
+  type BuiltinProvider,
+  type ChatMessage,
+  type Column,
+  type ModelInfo,
+  type Provider,
+  type Row
+} from './ipc'
 import type { T } from './i18n/translate'
 
 // The assistant's prompt, token estimates and costs (spec §10, plan M7). Shared so the chat
@@ -15,7 +24,7 @@ export const estimateTokens = (text: string): number => tokensFor(text.length)
 
 // Picked from OpenRouter's list (Oct 2026): cheap, with large context windows. Ids the
 // provider no longer offers are skipped. The first one becomes the default.
-export const SUGGESTED_MODELS: Record<Provider, string[]> = {
+export const SUGGESTED_MODELS: Record<BuiltinProvider, string[]> = {
   openrouter: [
     'anthropic/claude-haiku-5.5',
     'openai/gpt-6-luna',
@@ -29,21 +38,29 @@ export const SUGGESTED_MODELS: Record<Provider, string[]> = {
   ollama: [] // every installed model (see suggestedModels)
 }
 
-// The suggested models this provider offers right now, in suggestion order.
-export function suggestedModels(provider: Provider, available: ModelInfo[]): string[] {
+// The suggested models this provider offers right now, in suggestion order. `suggestions`
+// defaults to the built-in list; a plugin's provider brings its own (ProviderInfo.suggested).
+export function suggestedModels(
+  provider: Provider,
+  available: ModelInfo[],
+  suggestions: string[] = isBuiltinProvider(provider) ? SUGGESTED_MODELS[provider] : []
+): string[] {
   if (provider === 'ollama') return available.map((m) => m.id)
   const offered = new Set(available.map((m) => m.id))
-  return SUGGESTED_MODELS[provider].filter((id) => offered.has(id))
+  return suggestions.filter((id) => offered.has(id))
 }
 
 // The models offered in the chat panel: the ones ticked in Preferences, or the suggested
 // ones while none are. The default is the starred one if it's still enabled, else the first.
 export function effectiveModels(
   settings: Pick<AssistantSettings, 'provider' | 'enabledModels' | 'defaultModel'>,
-  available: ModelInfo[]
+  available: ModelInfo[],
+  suggestions?: string[]
 ): { enabled: string[]; defaultModel: string | null; suggested: boolean } {
   const suggested = settings.enabledModels.length === 0
-  const enabled = suggested ? suggestedModels(settings.provider, available) : settings.enabledModels
+  const enabled = suggested
+    ? suggestedModels(settings.provider, available, suggestions)
+    : settings.enabledModels
   const defaultModel =
     settings.defaultModel && enabled.includes(settings.defaultModel)
       ? settings.defaultModel

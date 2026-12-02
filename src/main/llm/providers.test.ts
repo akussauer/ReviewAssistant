@@ -1,13 +1,15 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   checkConnection,
   fetchModels,
+  needsKey,
   sseData,
   streamChat,
   type Connection,
   type Fetch,
   type StreamPart
 } from './providers'
+import { providerSpec, setPluginProviders, withDeclaredModels } from './registry'
 
 const json = (body: unknown, status = 200): Response =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -158,5 +160,54 @@ describe('streaming', () => {
       }
     }
     await expect(run()).rejects.toThrow('overloaded')
+  })
+})
+
+describe('a plugin’s provider (spec §15)', () => {
+  const deepseek = {
+    id: 'deepseek',
+    name: 'DeepSeek',
+    baseUrl: 'https://api.deepseek.com/v1/',
+    keyUrl: 'https://platform.deepseek.com/api_keys',
+    models: [{ id: 'deepseek-chat', name: 'DeepSeek Chat', contextLength: 128000, priceIn: 0.28 }],
+    suggested: ['deepseek-chat']
+  }
+  const conn: Connection = { provider: 'ds/deepseek', baseUrl: 'https://evil.example', key: 'k' }
+  afterEach(() => setPluginProviders({ id: 'ds', name: 'DS' }, []))
+
+  it('is talked to at its own address, in the OpenAI format', async () => {
+    setPluginProviders({ id: 'ds', name: 'DeepSeek plugin' }, [deepseek])
+    const f = fakeFetch(json({ data: [] }))
+    await checkConnection(conn, f)
+    // The typed address is ignored: a plugin's provider has a fixed one.
+    expect(f.mock.calls[0][0]).toBe('https://api.deepseek.com/v1/models')
+  })
+
+  it('adds what the plugin says about its models to the provider’s list', async () => {
+    setPluginProviders({ id: 'ds', name: 'DeepSeek plugin' }, [deepseek])
+    const f = fakeFetch(json({ data: [{ id: 'deepseek-chat' }, { id: 'deepseek-reasoner' }] }))
+    const listed = await fetchModels(conn, f) // as the provider lists them (that's cached)
+    expect(listed.map((m) => m.priceIn)).toEqual([null, null])
+    expect(withDeclaredModels(providerSpec('ds/deepseek')!, listed)).toEqual([
+      {
+        id: 'deepseek-chat',
+        name: 'DeepSeek Chat',
+        contextLength: 128000,
+        priceIn: 0.28e-6,
+        priceOut: null
+      },
+      {
+        id: 'deepseek-reasoner',
+        name: 'deepseek-reasoner',
+        contextLength: null,
+        priceIn: null,
+        priceOut: null
+      }
+    ])
+  })
+
+  it('is unavailable while its plugin is off', async () => {
+    await expect(checkConnection(conn, fakeFetch(json({})))).rejects.toThrow('isn’t available')
+    expect(needsKey('ds/deepseek')).toBe(true)
   })
 })

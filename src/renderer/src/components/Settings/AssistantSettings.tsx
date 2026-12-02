@@ -5,7 +5,14 @@ import {
   perMillion,
   suggestedModels
 } from '../../../../shared/assistant'
-import type { AssistantSettings, ModelInfo, Provider, TestResult } from '../../../../shared/ipc'
+import {
+  isBuiltinProvider,
+  type AssistantSettings,
+  type ModelInfo,
+  type Provider,
+  type ProviderInfo,
+  type TestResult
+} from '../../../../shared/ipc'
 import { useT } from '../../lib/i18n'
 import { useAssistant } from '../../store'
 import { Button } from '../ui/button'
@@ -15,13 +22,19 @@ import { Label } from '../ui/label'
 // Preferences > Assistant (spec §12, plan M7): provider, key, models, meter and costs.
 // The key is typed here and sent to main on Save; it never comes back to the page.
 
-const PROVIDERS: Provider[] = ['openrouter', 'anthropic', 'openai', 'ollama']
-const ADDRESS_HINT: Record<Provider, string> = {
-  openrouter: 'https://openrouter.ai/api/v1',
-  anthropic: 'https://api.anthropic.com',
-  openai: 'https://api.openai.com/v1',
-  ollama: 'http://localhost:11434'
+// A provider's name in the list: built-in ones translated, plugins' as they name them.
+function providerLabel(
+  id: Provider,
+  info: ProviderInfo | undefined,
+  t: ReturnType<typeof useT>
+): string {
+  if (isBuiltinProvider(id)) return t(`assistantSettings.providers.${id}`)
+  if (!info?.plugin) return t('assistantSettings.missingProvider', { id })
+  if (info.name === info.plugin.name)
+    return t('assistantSettings.pluginProviderSame', { name: info.name })
+  return t('assistantSettings.pluginProvider', { name: info.name, plugin: info.plugin.name })
 }
+
 const reasonOf = (err: unknown): string =>
   String(err instanceof Error ? err.message : err).replace(/^.*Error: /, '')
 const selectClass = 'h-9 rounded-md border border-input bg-background px-2 text-sm'
@@ -38,8 +51,12 @@ export function AssistantSection(props: {
 }): React.JSX.Element {
   const { settings, keyDraft, onChange } = props
   const status = useAssistant((s) => s.status)
+  const providers = useAssistant((s) => s.providers)
   const t = useT()
-  const needsKey = settings.provider !== 'ollama'
+  const info = providers.find((p) => p.id === settings.provider)
+  // A plugin's provider while its plugin is off: listed so the setting shows, but unusable.
+  const missing = !info
+  const needsKey = info?.needsKey ?? true
   const sameAsSaved =
     settings.provider === props.savedProvider && settings.baseUrl === props.savedBaseUrl
   // Results belong to the provider and address they were asked for: changing either
@@ -124,26 +141,31 @@ export function AssistantSection(props: {
           })
         }
       >
-        {PROVIDERS.map((p) => (
-          <option key={p} value={p}>
-            {t(`assistantSettings.providers.${p}`)}
+        {providers.map((p) => (
+          <option key={p.id} value={p.id}>
+            {providerLabel(p.id, p, t)}
           </option>
         ))}
+        {missing && (
+          <option value={settings.provider} disabled>
+            {providerLabel(settings.provider, undefined, t)}
+          </option>
+        )}
       </select>
 
-      {(settings.provider === 'openai' || settings.provider === 'ollama') && (
+      {info?.addressEditable && (
         <>
           <Label htmlFor="pref-address">{t('assistantSettings.address')}</Label>
           <Input
             id="pref-address"
             value={settings.baseUrl}
-            placeholder={ADDRESS_HINT[settings.provider]}
+            placeholder={info.defaultBaseUrl}
             onChange={(e) => onChange({ baseUrl: e.target.value })}
           />
         </>
       )}
 
-      {needsKey && (
+      {needsKey && !missing && (
         <>
           <Label htmlFor="pref-key">{t('assistantSettings.key')}</Label>
           <div className="flex items-center gap-2">
@@ -165,6 +187,17 @@ export function AssistantSection(props: {
                 {t('assistantSettings.remove')}
               </Button>
             )}
+            {info?.keyUrl && (
+              <a
+                href={info.keyUrl}
+                target="_blank"
+                rel="noreferrer"
+                title={info.keyUrl}
+                className="text-sm whitespace-nowrap underline"
+              >
+                {t('assistantSettings.getKey')}
+              </a>
+            )}
           </div>
         </>
       )}
@@ -174,7 +207,9 @@ export function AssistantSection(props: {
         <Button
           variant="outline"
           size="sm"
-          disabled={test === 'testing' || (needsKey && !hasKey && !keyDraft.value.trim())}
+          disabled={
+            missing || test === 'testing' || (needsKey && !hasKey && !keyDraft.value.trim())
+          }
           onClick={() => void runTest()}
         >
           {test === 'testing' ? t('assistantSettings.testing') : t('assistantSettings.test')}
@@ -205,7 +240,8 @@ export function AssistantSection(props: {
         models={models}
         loading={loading}
         error={loadError ?? null}
-        canLoad={!needsKey || hasKey || keyDraft.value.trim() !== ''}
+        suggestions={info?.suggested}
+        canLoad={!missing && (!needsKey || hasKey || keyDraft.value.trim() !== '')}
         onLoad={() => void loadModels()}
         onChange={onChange}
       />
@@ -254,6 +290,7 @@ export function AssistantSection(props: {
 function ModelPicker(props: {
   settings: AssistantSettings
   models: ModelInfo[]
+  suggestions: string[] | undefined // a plugin provider's; built-in ones are known
   loading: boolean
   error: string | null
   canLoad: boolean
@@ -263,9 +300,9 @@ function ModelPicker(props: {
   const { settings, models, onChange } = props
   const [query, setQuery] = useState('')
   const t = useT()
-  const offered = effectiveModels(settings, models)
+  const offered = effectiveModels(settings, models, props.suggestions)
   const enabled = new Set(offered.enabled)
-  const suggested = suggestedModels(settings.provider, models)
+  const suggested = suggestedModels(settings.provider, models, props.suggestions)
 
   // Ticked models first, then the rest; the search matches id or name.
   const q = query.trim().toLowerCase()

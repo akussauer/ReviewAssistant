@@ -12,8 +12,9 @@ import {
   MARKDOWN_SCOPES,
   HOTKEY_NAMES,
   MARKDOWN_KINDS,
-  PROVIDERS,
+  BUILTIN_PROVIDERS,
   MAX_SPELLCHECK_LANGUAGES,
+  type PluginProviderInput,
   type AssistantSettings,
   type ConnectionInput,
   type ExportKind,
@@ -172,7 +173,12 @@ export const MenuClickSchema = z.object({
 })
 export const TitleBarColoursSchema = z.object({ color: HexColour, symbolColor: HexColour })
 
-export const ProviderSchema = z.enum(PROVIDERS)
+// A built-in provider, or a plugin's: "<plugin id>/<provider id>" (spec §15). Whether a
+// plugin's is available right now is main's business, not the schema's.
+export const ProviderSchema = z.union([
+  z.enum(BUILTIN_PROVIDERS),
+  z.string().regex(/^[a-z0-9][a-z0-9_-]{0,63}\/[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/)
+])
 
 // '' = the provider's usual address. Only http(s), so a typo can't point at a file.
 const BaseUrl = z
@@ -353,3 +359,38 @@ export const PluginSaveDialogSchema = z.object({
     filters: FileFilters.optional()
   })
 }) satisfies z.ZodType<{ id: string; input: PluginSaveDialogInput }>
+
+// ra.ai.registerProvider (spec §15). Ids are unique within the plugin.
+const HttpUrl = z
+  .string()
+  .trim()
+  .max(500)
+  .regex(/^https?:\/\/[^\s]+$/i, 'Use an http:// or https:// address')
+const Price = z.number().finite().min(0).max(1_000_000) // USD per million tokens
+export const PluginProviderSchema = z.object({
+  id: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/, 'Not a provider id'),
+  name: z.string().trim().min(1).max(60),
+  baseUrl: HttpUrl,
+  needsKey: z.boolean().optional(),
+  keyUrl: HttpUrl.optional(),
+  models: z
+    .array(
+      z.object({
+        id: ModelId,
+        name: z.string().trim().min(1).max(200).optional(),
+        contextLength: z.number().int().positive().max(100_000_000).optional(),
+        priceIn: Price.optional(),
+        priceOut: Price.optional()
+      })
+    )
+    .max(500)
+    .optional(),
+  suggested: z.array(ModelId).max(20).optional()
+}) satisfies z.ZodType<PluginProviderInput>
+export const PluginSetProvidersSchema = z.object({
+  id: PluginIdSchema,
+  providers: z
+    .array(PluginProviderSchema)
+    .max(20)
+    .refine((p) => new Set(p.map((x) => x.id)).size === p.length, 'A provider id is used twice')
+})

@@ -5,6 +5,7 @@ import {
   type Api,
   type AssistantChunk,
   type AssistantStatus,
+  type ProviderInfo,
   type ClaudeDesktopStatus,
   type FileInfo,
   type MenuCommand,
@@ -140,7 +141,8 @@ const api: Api = {
     fsExists: (id, path) => invoke(IPC.pluginFsExists, { id, path }),
     fsMkdir: (id, path) => invoke(IPC.pluginFsMkdir, { id, path }),
     openDialog: (id, input) => invoke(IPC.pluginOpenDialog, { id, input }),
-    saveDialog: (id, input) => invoke(IPC.pluginSaveDialog, { id, input })
+    saveDialog: (id, input) => invoke(IPC.pluginSaveDialog, { id, input }),
+    setProviders: (id, providers) => invoke(IPC.pluginSetProviders, { id, providers })
   },
   columns: {
     create: (input) => invoke(IPC.columnsCreate, input),
@@ -170,6 +172,12 @@ const api: Api = {
   assistant: {
     status: () => invoke(IPC.assistantStatus),
     recheck: () => invoke(IPC.assistantRecheck),
+    providers: () => invoke(IPC.assistantProviders),
+    onProvidersChange: (cb) => {
+      const listener = (_e: IpcRendererEvent, list: ProviderInfo[]): void => cb(list)
+      ipcRenderer.on(IPC.assistantProvidersChanged, listener)
+      return () => ipcRenderer.removeListener(IPC.assistantProvidersChanged, listener)
+    },
     onStatusChange: (cb) => {
       const listener = (_e: IpcRendererEvent, status: AssistantStatus): void => cb(status)
       ipcRenderer.on(IPC.assistantStatusChanged, listener)

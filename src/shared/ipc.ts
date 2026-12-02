@@ -72,7 +72,9 @@ export const IPC = {
   pluginFsMkdir: 'plugin-api:fs-mkdir',
   pluginOpenDialog: 'plugin-api:open-dialog',
   pluginSaveDialog: 'plugin-api:save-dialog',
+  pluginSetProviders: 'plugin-api:set-providers',
   assistantStatus: 'assistant:status',
+  assistantProviders: 'assistant:providers',
   assistantRecheck: 'assistant:recheck',
   assistantTest: 'assistant:test',
   assistantHasKey: 'assistant:has-key',
@@ -110,6 +112,7 @@ export const IPC = {
   notice: 'ui:notice', // main has status-bar messages waiting (ui.takeNotices)
   activeThemeChanged: 'themes:active-changed',
   assistantStatusChanged: 'assistant:status-changed',
+  assistantProvidersChanged: 'assistant:providers-changed',
   assistantChunk: 'assistant:chunk',
   claudeDesktopStatusChanged: 'claude-desktop:status-changed'
 } as const
@@ -394,8 +397,25 @@ export type HotkeyName = (typeof HOTKEY_NAMES)[number]
 // openai = any OpenAI-compatible endpoint. Those three are spoken to through the OpenAI
 // chat-completions format (Ollama serves it at /v1); anthropic = Claude through
 // Anthropic's own API (its SDK, in main).
-export const PROVIDERS = ['openrouter', 'anthropic', 'openai', 'ollama'] as const
-export type Provider = (typeof PROVIDERS)[number]
+export const BUILTIN_PROVIDERS = ['openrouter', 'anthropic', 'openai', 'ollama'] as const
+export type BuiltinProvider = (typeof BUILTIN_PROVIDERS)[number]
+// A provider's id: a built-in one, or a plugin's as "<plugin id>/<provider id>" (spec §15).
+export type Provider = string
+export const isBuiltinProvider = (id: string): id is BuiltinProvider =>
+  (BUILTIN_PROVIDERS as readonly string[]).includes(id)
+
+// A provider as Preferences and the chat panel see it. Built-in ones are named by the
+// page's translations; a plugin's by the plugin.
+export type ProviderInfo = {
+  id: Provider
+  name: string
+  needsKey: boolean
+  addressEditable: boolean // false: always `defaultBaseUrl`
+  defaultBaseUrl: string
+  keyUrl: string | null // where to get a key, if the provider says
+  suggested: string[] // model ids offered while none are ticked
+  plugin: { id: string; name: string } | null
+}
 
 export type AssistantSettings = {
   provider: Provider
@@ -659,6 +679,28 @@ export type PluginSaveDialogInput = {
   filters?: PluginFileFilter[]
 }
 
+// An AI provider a plugin adds (ra.ai.registerProvider, spec §15): a description only. The
+// app talks to it with its own code (the OpenAI chat-completions format), so the key the
+// user saves for it never leaves main.
+export type PluginProviderInput = {
+  id: string // unique within the plugin
+  name: string // e.g. "DeepSeek"
+  baseUrl: string // its OpenAI-compatible API, e.g. "https://api.deepseek.com/v1"
+  needsKey?: boolean // default true
+  keyUrl?: string // where to get a key; shown in Preferences
+  // What the app can't learn from the provider's model list: names, context sizes, prices.
+  // Models listed here are offered even if the provider's list leaves them out.
+  models?: PluginProviderModel[]
+  suggested?: string[] // model ids offered while the user has ticked none
+}
+export type PluginProviderModel = {
+  id: string
+  name?: string
+  contextLength?: number // tokens
+  priceIn?: number // USD per million input tokens
+  priceOut?: number // USD per million output tokens
+}
+
 export type Unsubscribe = () => void
 
 export type Api = {
@@ -788,6 +830,9 @@ export type Api = {
   assistant: {
     status(): Promise<AssistantStatus>
     recheck(): Promise<AssistantStatus>
+    // Built-in providers, then those plugins add (spec §15); changes as plugins come and go.
+    providers(): Promise<ProviderInfo[]>
+    onProvidersChange(cb: (providers: ProviderInfo[]) => void): Unsubscribe
     onStatusChange(cb: (status: AssistantStatus) => void): Unsubscribe
     test(input: ConnectionInput): Promise<TestResult>
     hasKey(provider: Provider): Promise<boolean>
@@ -821,6 +866,8 @@ export type Api = {
     fsMkdir(id: string, path: string): Promise<void>
     openDialog(id: string, input: PluginOpenDialogInput): Promise<string[] | null>
     saveDialog(id: string, input: PluginSaveDialogInput): Promise<string | null>
+    // The plugin's AI providers, all of them each time ([] = none).
+    setProviders(id: string, providers: PluginProviderInput[]): Promise<void>
   }
   // Claude Desktop connection: turned on with the claudeDesktop setting.
   claudeDesktop: {

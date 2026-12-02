@@ -115,6 +115,10 @@ function Chat({ tab, shownIds }: { tab: Tab; shownIds: number[] }): React.JSX.El
   const status = useAssistant((s) => s.status)
   const models = useAssistant((s) => s.models)
   const prefs = useReview((s) => s.settings?.assistant) ?? DEFAULT_SETTINGS.assistant
+  // A plugin's provider brings its own suggested models.
+  const suggestions = useAssistant(
+    (s) => s.providers.find((p) => p.id === prefs.provider)?.suggested
+  )
   const columns = useReview((s) => s.columns)
   const rowsById = useReview((s) => s.rowsById)
   const [text, setText] = useState('')
@@ -127,7 +131,10 @@ function Chat({ tab, shownIds }: { tab: Tab; shownIds: number[] }): React.JSX.El
     void assistantStore.getState().load(tab.id)
   }, [tab.id])
 
-  const offered = useMemo(() => effectiveModels(prefs, models), [prefs, models])
+  const offered = useMemo(
+    () => effectiveModels(prefs, models, suggestions),
+    [prefs, models, suggestions]
+  )
   const { model, stale } = tabModel(tab.assistantModel, offered)
   const modelInfo = models.find((m) => m.id === model)
   const limit = contextLimit(modelInfo, prefs.fallbackContext)

@@ -2,6 +2,7 @@ import { app, safeStorage } from 'electron'
 import { dialog } from './dialogs'
 import {
   IPC,
+  isBuiltinProvider,
   type AssistantStatus,
   type AttachedFile,
   type ConnectionInput,
@@ -17,7 +18,8 @@ import { log } from './log'
 import { createAttachmentStore, readAttachment, ATTACHABLE } from './llm/attachments'
 import { createChat } from './llm/chat'
 import { createKeyStore } from './llm/keys'
-import { checkConnection, fetchModels, needsKey, streamChat } from './llm/providers'
+import { checkConnection, fetchModels, needsKey, specOf, streamChat } from './llm/providers'
+import { listProviders, onProvidersChanged, providerSpec, withDeclaredModels } from './llm/registry'
 import { config, currentFile, getDb, liveWindow, onReviewClose } from './review'
 import { t } from './i18n'
 
@@ -32,6 +34,7 @@ const reasonOf = (err: unknown): string => (err instanceof Error ? err.message :
 
 let status: AssistantStatus = { state: 'checking', provider: config.get().assistant.provider }
 let checkRun = 0
+let lastSpec = '' // the saved provider's description at the last check, as JSON
 // Writes the status's reason in the UI language of the moment (see relabelAssistant).
 let reasonText: (() => string) | null = null
 
@@ -48,19 +51,56 @@ export function relabelAssistant(): void {
 
 export const assistantStatus = (): AssistantStatus => status
 
+export const providers = listProviders
+
+// The address a provider is talked to at: the typed one only where it can be changed.
+const usedBaseUrl = (provider: Provider, baseUrl: string): string =>
+  providerSpec(provider)?.addressEditable ? baseUrl : ''
+
+// A plugin's provider declares its address, and its key is saved for that address's
+// origin (keys.ts): if the plugin later points it elsewhere, the key isn't sent there.
+function keyOrigin(provider: Provider): string | undefined {
+  const spec = providerSpec(provider)
+  if (!spec?.plugin) return undefined
+  try {
+    return new URL(spec.defaultBaseUrl).origin
+  } catch {
+    return 'invalid:' // matches no saved key
+  }
+}
+const savedKey = (provider: Provider): string | null => keys.get(provider, keyOrigin(provider))
+
+// A plugin added, changed or removed providers: Preferences and the chat panel update, and
+// the saved provider is checked again if it's one of them (e.g. its plugin just loaded).
+onProvidersChanged(() => {
+  liveWindow()?.webContents.send(IPC.assistantProvidersChanged, listProviders())
+  const spec = JSON.stringify(providerSpec(config.get().assistant.provider) ?? null)
+  if (spec !== lastSpec) void recheck()
+})
+
 // At startup, after saving a key, and when the provider changes. With no key nothing is
 // sent anywhere: the status just says so.
 export async function recheck(): Promise<AssistantStatus> {
   const run = ++checkRun
   const { provider, baseUrl } = config.get().assistant
-  const key = keys.get(provider)
+  lastSpec = JSON.stringify(providerSpec(provider) ?? null)
+  if (!providerSpec(provider)) {
+    // A plugin's provider while its plugin is off: checked again when it's back.
+    setStatus({ state: 'none', provider }, () => t('providers.unavailable', { id: provider }))
+    return status
+  }
+  const key = savedKey(provider)
   if (needsKey(provider) && !key) {
-    setStatus({ state: 'none', provider }, () => t('assistantMain.noKey'))
+    // Saved, but for the address the provider had then.
+    const moved = keys.has(provider)
+    setStatus({ state: 'none', provider }, () =>
+      t(moved ? 'assistantMain.addressChanged' : 'assistantMain.noKey')
+    )
     return status
   }
   setStatus({ state: 'checking', provider })
   try {
-    await checkConnection({ provider, baseUrl, key })
+    await checkConnection({ provider, baseUrl: usedBaseUrl(provider, baseUrl), key })
     if (run !== checkRun) return status // a newer check started meanwhile
     log.info(`Assistant: ${provider} check passed`)
     setStatus({ state: 'ok', provider })
@@ -84,15 +124,15 @@ export async function recheck(): Promise<AssistantStatus> {
 // The saved key is only sent to the saved provider at the saved address: trying another
 // address needs the key typed again, so the page can't send the saved key elsewhere.
 function connection(input: ConnectionInput): Parameters<typeof checkConnection>[0] {
-  // OpenRouter and Anthropic always use their own address.
-  const fixed = input.provider === 'openrouter' || input.provider === 'anthropic'
-  const baseUrl = fixed ? '' : input.baseUrl
+  // OpenRouter, Anthropic and plugins' providers always use their own address.
+  const baseUrl = specOf(input.provider).addressEditable ? input.baseUrl : ''
   const saved = config.get().assistant
-  const savedKeyOk = input.provider === saved.provider && baseUrl === saved.baseUrl
+  const savedKeyOk =
+    input.provider === saved.provider && baseUrl === usedBaseUrl(saved.provider, saved.baseUrl)
   return {
     provider: input.provider,
     baseUrl,
-    key: input.key ?? (savedKeyOk ? keys.get(input.provider) : null)
+    key: input.key ?? (savedKeyOk ? savedKey(input.provider) : null)
   }
 }
 
@@ -108,13 +148,17 @@ export async function testConnection(input: ConnectionInput): Promise<TestResult
 export const hasKey = (provider: Provider): boolean => keys.has(provider)
 
 export function setKey(provider: Provider, key: string | null): void {
-  keys.set(provider, key)
+  // A plugin's provider can only get a key while its plugin says where it lives.
+  if (key !== null && !isBuiltinProvider(provider)) specOf(provider)
+  keys.set(provider, key, keyOrigin(provider))
   log.info(`Assistant: ${key ? 'saved' : 'removed'} the ${provider} key`)
   if (provider === config.get().assistant.provider) void recheck()
 }
 
 export async function refreshModels(input: ConnectionInput): Promise<ModelInfo[]> {
   const conn = connection(input)
+  // Cached as the provider listed them; a plugin's details are added when read, so an
+  // updated plugin's prices apply without fetching again.
   const models = await fetchModels(conn)
   config.update({
     modelCache: {
@@ -124,15 +168,21 @@ export async function refreshModels(input: ConnectionInput): Promise<ModelInfo[]
       models
     }
   })
-  return models
+  return withPluginDetails(conn.provider, models)
 }
 
 // The cached list, if it belongs to the saved provider and address.
 export function cachedModels(): ModelInfo[] {
   const { modelCache, assistant } = config.get()
-  return modelCache?.provider === assistant.provider && modelCache.baseUrl === assistant.baseUrl
-    ? modelCache.models
+  return modelCache?.provider === assistant.provider &&
+    modelCache.baseUrl === usedBaseUrl(assistant.provider, assistant.baseUrl)
+    ? withPluginDetails(assistant.provider, modelCache.models)
     : []
+}
+
+function withPluginDetails(provider: Provider, models: ModelInfo[]): ModelInfo[] {
+  const spec = providerSpec(provider)
+  return spec ? withDeclaredModels(spec, models).sort((a, b) => a.id.localeCompare(b.id)) : models
 }
 
 // ---- Chat ----
@@ -141,7 +191,7 @@ const chat = createChat({
   db: getDb,
   generation: () => currentFile()?.generation,
   settings: () => config.get().assistant,
-  key: (provider) => keys.get(provider),
+  key: savedKey,
   models: cachedModels,
   attachments,
   stream: streamChat,

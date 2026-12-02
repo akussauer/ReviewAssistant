@@ -96,7 +96,8 @@ function setup(open: FileInfo | null = FILE): Setup {
     fsExists: vi.fn(async () => true),
     fsMkdir: vi.fn(async () => {}),
     openDialog: vi.fn(async () => null),
-    saveDialog: vi.fn(async () => 'C:/out.bib')
+    saveDialog: vi.fn(async () => 'C:/out.bib'),
+    setProviders: vi.fn(async () => {})
   }
   const runtime = createPluginRuntime({
     review,
@@ -466,5 +467,23 @@ describe('the plugin runtime', () => {
     const { app } = runtime.createApp(info('wc'), BASE, () => {})
     await expect(app.fileStorage.get('k')).rejects.toThrow('No review file is open')
     expect(main.fileGet).not.toHaveBeenCalled()
+  })
+
+  it('registers AI providers with main, checked first, and removes them again', () => {
+    const { runtime, main } = setup()
+    const { app, dispose } = runtime.createApp(info('ds'), BASE, () => {})
+    const provider = { id: 'deepseek', name: 'DeepSeek', baseUrl: 'https://api.deepseek.com/v1' }
+    const off = app.ai.registerProvider(provider)
+    expect(main.setProviders).toHaveBeenLastCalledWith('ds', [provider])
+    expect(() => app.ai.registerProvider(provider)).toThrow('already registered')
+    expect(() =>
+      app.ai.registerProvider({ id: 'x', name: 'X', baseUrl: 'file:///C:/secret' })
+    ).toThrow('not valid')
+    off()
+    expect(main.setProviders).toHaveBeenLastCalledWith('ds', [])
+    app.ai.registerProvider(provider)
+    main.setProviders.mockClear()
+    dispose() // unloading: main is told too, in case the plugin is still served
+    expect(main.setProviders).toHaveBeenCalledWith('ds', [])
   })
 })
