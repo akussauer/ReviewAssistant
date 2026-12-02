@@ -57,6 +57,21 @@ export const IPC = {
   pluginsEndRestricted: 'plugins:end-restricted',
   pluginsRunnable: 'plugins:runnable',
   pluginsReportError: 'plugins:report-error',
+  // The plugin API's main-side half (spec §15): only for plugins running now.
+  pluginLoadData: 'plugin-api:load-data',
+  pluginSaveData: 'plugin-api:save-data',
+  pluginFileGet: 'plugin-api:file-get',
+  pluginFileSet: 'plugin-api:file-set',
+  pluginFileDelete: 'plugin-api:file-delete',
+  pluginFileKeys: 'plugin-api:file-keys',
+  pluginRequest: 'plugin-api:request',
+  pluginFsRead: 'plugin-api:fs-read',
+  pluginFsWrite: 'plugin-api:fs-write',
+  pluginFsList: 'plugin-api:fs-list',
+  pluginFsExists: 'plugin-api:fs-exists',
+  pluginFsMkdir: 'plugin-api:fs-mkdir',
+  pluginOpenDialog: 'plugin-api:open-dialog',
+  pluginSaveDialog: 'plugin-api:save-dialog',
   assistantStatus: 'assistant:status',
   assistantRecheck: 'assistant:recheck',
   assistantTest: 'assistant:test',
@@ -617,6 +632,33 @@ export type PluginErrorReport = {
   message: string
 }
 
+// ---- The plugin API's main-side half (spec §15; shared/pluginApi.ts has the plugin's view)
+
+export type PluginRequestInput = {
+  url: string // http:// or https://
+  method?: string // default GET
+  headers?: Record<string, string>
+  body?: string | Uint8Array
+}
+export type PluginRequestResult = {
+  status: number
+  headers: Record<string, string>
+  bytes: Uint8Array
+}
+export type PluginFsEntry = { name: string; kind: 'file' | 'folder' | 'other' }
+export type PluginFileFilter = { name: string; extensions: string[] }
+export type PluginOpenDialogInput = {
+  title?: string
+  filters?: PluginFileFilter[]
+  multiple?: boolean
+  folders?: boolean // pick folders instead of files
+}
+export type PluginSaveDialogInput = {
+  title?: string
+  defaultPath?: string
+  filters?: PluginFileFilter[]
+}
+
 export type Unsubscribe = () => void
 
 export type Api = {
@@ -760,6 +802,25 @@ export type Api = {
     send(input: SendInput): Promise<SendResult>
     stop(tabId: number): Promise<void>
     onChunk(cb: (chunk: AssistantChunk) => void): Unsubscribe
+  }
+  // What plugins reach through main (spec §15). Every call names the plugin; main refuses
+  // plugins that aren't running. `generation` (FileInfo.generation) makes main refuse a
+  // call meant for a file that has since been closed.
+  pluginApi: {
+    loadData(id: string): Promise<unknown> // null = nothing saved
+    saveData(id: string, data: unknown): Promise<void>
+    fileGet(id: string, key: string, generation: number): Promise<unknown> // undefined = none
+    fileSet(id: string, key: string, value: unknown, generation: number): Promise<void>
+    fileDelete(id: string, key: string, generation: number): Promise<void>
+    fileKeys(id: string, generation: number): Promise<string[]>
+    request(id: string, input: PluginRequestInput): Promise<PluginRequestResult>
+    fsRead(id: string, path: string): Promise<Uint8Array>
+    fsWrite(id: string, path: string, data: Uint8Array): Promise<void>
+    fsList(id: string, path: string): Promise<PluginFsEntry[]>
+    fsExists(id: string, path: string): Promise<boolean>
+    fsMkdir(id: string, path: string): Promise<void>
+    openDialog(id: string, input: PluginOpenDialogInput): Promise<string[] | null>
+    saveDialog(id: string, input: PluginSaveDialogInput): Promise<string | null>
   }
   // Claude Desktop connection: turned on with the claudeDesktop setting.
   claudeDesktop: {

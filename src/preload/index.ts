@@ -125,6 +125,23 @@ const api: Api = {
     runnable: () => invoke(IPC.pluginsRunnable),
     reportError: (report) => invoke(IPC.pluginsReportError, report)
   },
+  pluginApi: {
+    loadData: (id) => invoke(IPC.pluginLoadData, { id }),
+    saveData: (id, data) => invoke(IPC.pluginSaveData, { id, data }),
+    fileGet: (id, key, generation) => invoke(IPC.pluginFileGet, { id, key, generation }),
+    fileSet: (id, key, value, generation) =>
+      invoke(IPC.pluginFileSet, { id, key, value, generation }),
+    fileDelete: (id, key, generation) => invoke(IPC.pluginFileDelete, { id, key, generation }),
+    fileKeys: (id, generation) => invoke(IPC.pluginFileKeys, { id, generation }),
+    request: (id, input) => invoke(IPC.pluginRequest, { id, input }),
+    fsRead: (id, path) => invoke(IPC.pluginFsRead, { id, path }),
+    fsWrite: (id, path, data) => invoke(IPC.pluginFsWrite, { id, path, data }),
+    fsList: (id, path) => invoke(IPC.pluginFsList, { id, path }),
+    fsExists: (id, path) => invoke(IPC.pluginFsExists, { id, path }),
+    fsMkdir: (id, path) => invoke(IPC.pluginFsMkdir, { id, path }),
+    openDialog: (id, input) => invoke(IPC.pluginOpenDialog, { id, input }),
+    saveDialog: (id, input) => invoke(IPC.pluginSaveDialog, { id, input })
+  },
   columns: {
     create: (input) => invoke(IPC.columnsCreate, input),
     update: (input) => invoke(IPC.columnsUpdate, input),

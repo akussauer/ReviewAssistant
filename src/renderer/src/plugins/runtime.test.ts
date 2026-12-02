@@ -68,6 +68,7 @@ type Setup = {
   press(init: Partial<KeyboardEvent>): KeyboardEvent
   fileChanged(f: FileInfo | null): void
   themeChanged(dark: boolean): void
+  main: Record<string, ReturnType<typeof vi.fn>>
 }
 
 function setup(open: FileInfo | null = FILE): Setup {
@@ -76,6 +77,27 @@ function setup(open: FileInfo | null = FILE): Setup {
   let onTheme: (dark: boolean) => void = () => {}
   const keyListeners: ((e: KeyboardEvent) => void)[] = []
   const notices: string[] = []
+  // The main-side plugin API: answers as main would for a running plugin.
+  const main = {
+    loadData: vi.fn(async () => ({ saved: true })),
+    saveData: vi.fn(async () => {}),
+    fileGet: vi.fn(async () => 'value'),
+    fileSet: vi.fn(async () => {}),
+    fileDelete: vi.fn(async () => {}),
+    fileKeys: vi.fn(async () => ['a']),
+    request: vi.fn(async () => ({
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+      bytes: new TextEncoder().encode('{"ok":true}')
+    })),
+    fsRead: vi.fn(async () => new TextEncoder().encode('héllo')),
+    fsWrite: vi.fn(async () => {}),
+    fsList: vi.fn(async () => []),
+    fsExists: vi.fn(async () => true),
+    fsMkdir: vi.fn(async () => {}),
+    openDialog: vi.fn(async () => null),
+    saveDialog: vi.fn(async () => 'C:/out.bib')
+  }
   const runtime = createPluginRuntime({
     review,
     api: {
@@ -92,7 +114,8 @@ function setup(open: FileInfo | null = FILE): Setup {
           onTheme = cb
           return () => {}
         }
-      }
+      },
+      pluginApi: main
     } as never,
     locale: () => 'de',
     onLocaleChange: () => () => {},
@@ -129,7 +152,8 @@ function setup(open: FileInfo | null = FILE): Setup {
     stop,
     press,
     fileChanged: (f: FileInfo | null) => onFile(f),
-    themeChanged: (d: boolean) => onTheme(d)
+    themeChanged: (d: boolean) => onTheme(d),
+    main
   }
 }
 
@@ -380,5 +404,40 @@ describe('the plugin runtime', () => {
     press({ ...key, repeat: true })
     press(key)
     expect(ran).toEqual(['h'])
+  })
+
+  it('passes storage, network and file calls to main, naming the plugin', async () => {
+    const { runtime, main } = setup()
+    await tick()
+    const { app } = runtime.createApp(info('wc'), BASE, () => {})
+    expect(await app.storage.load()).toEqual({ saved: true })
+    await app.storage.save({ n: 1 })
+    expect(main.saveData).toHaveBeenCalledWith('wc', { n: 1 })
+    await app.fileStorage.set('k', [1, 2])
+    expect(main.fileSet).toHaveBeenCalledWith('wc', 'k', [1, 2], 1) // file generation 1
+    expect(await app.fs.readText('C:/a.txt')).toBe('héllo')
+    await app.fs.writeText('C:/b.txt', 'ü')
+    expect(main.fsWrite).toHaveBeenCalledWith('wc', 'C:/b.txt', new TextEncoder().encode('ü'))
+    expect(await app.ui.saveDialog({ title: 'Export' })).toBe('C:/out.bib')
+  })
+
+  it('answers requestUrl with bytes, text and JSON, rejecting failed statuses', async () => {
+    const { runtime, main } = setup()
+    const { app } = runtime.createApp(info('wc'), BASE, () => {})
+    const res = await app.requestUrl('https://example.org/api')
+    expect(main.request).toHaveBeenCalledWith('wc', { url: 'https://example.org/api' })
+    expect([res.status, res.text, res.json]).toEqual([200, '{"ok":true}', { ok: true }])
+    main.request.mockResolvedValueOnce({ status: 404, headers: {}, bytes: new Uint8Array() })
+    await expect(app.requestUrl('https://example.org/x')).rejects.toThrow('status 404')
+    main.request.mockResolvedValueOnce({ status: 404, headers: {}, bytes: new Uint8Array() })
+    expect((await app.requestUrl({ url: 'https://example.org/x', throw: false })).status).toBe(404)
+  })
+
+  it('refuses file storage while no file is open', async () => {
+    const { runtime, main } = setup(null)
+    await tick()
+    const { app } = runtime.createApp(info('wc'), BASE, () => {})
+    await expect(app.fileStorage.get('k')).rejects.toThrow('No review file is open')
+    expect(main.fileGet).not.toHaveBeenCalled()
   })
 })

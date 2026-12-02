@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_SETTINGS } from './ipc'
-import { SettingsSchema, TabUpdateSchema } from './schemas'
+import { PluginPathSchema, PluginRequestSchema, SettingsSchema, TabUpdateSchema } from './schemas'
 
 describe('TabUpdateSchema view', () => {
   it('keeps unknown view keys, so newer settings survive', () => {
@@ -39,5 +39,25 @@ describe('SettingsSchema plugin hotkeys', () => {
       view: { pluginPanel: 'wc/words', pluginPanelWidth: 320 }
     })
     expect(parsed.view).toEqual({ pluginPanel: 'wc/words', pluginPanelWidth: 320 })
+  })
+})
+
+describe('plugin API inputs', () => {
+  const path = (p: string): boolean => PluginPathSchema.safeParse({ id: 'wc', path: p }).success
+  it('takes absolute paths only', () => {
+    expect(path('C:\\Users\\me\\a.txt')).toBe(true)
+    expect(path('D:/data/a.txt')).toBe(true)
+    expect(path('\\\\server\\share\\a.txt')).toBe(true)
+    expect(path('/home/me/a.txt')).toBe(true)
+    expect(path('a.txt')).toBe(false)
+    expect(path('..\\a.txt')).toBe(false)
+  })
+  it('takes http(s) requests only, with text or bytes', () => {
+    const req = (input: object): boolean =>
+      PluginRequestSchema.safeParse({ id: 'wc', input }).success
+    expect(req({ url: 'https://api.example.org/x', method: 'post', body: 'hi' })).toBe(true)
+    expect(req({ url: 'https://x.org', body: new Uint8Array([1]) })).toBe(true)
+    expect(req({ url: 'file:///C:/secret.txt' })).toBe(false)
+    expect(req({ url: 'https://x.org', method: 'GET /evil' })).toBe(false)
   })
 })

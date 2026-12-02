@@ -72,6 +72,15 @@ export class Plugin {
   registerEvent(dispose: Dispose): void {
     this.register(dispose)
   }
+
+  // Obsidian's names for this plugin's saved settings (app.storage: data.json).
+  loadData(): Promise<unknown> {
+    return this.app.storage.load()
+  }
+
+  saveData(data: unknown): Promise<void> {
+    return this.app.storage.save(data)
+  }
 }
 
 // For the host: runs a plugin's clean-ups, newest first; each one's error is passed on

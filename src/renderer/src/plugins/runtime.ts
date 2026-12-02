@@ -3,6 +3,7 @@ import {
   fixedShortcut,
   type Api,
   type FileInfo,
+  type PluginRequestResult,
   type RunnablePlugin,
   type Settings,
   type Unsubscribe
@@ -16,6 +17,8 @@ import {
   type PluginApp,
   type PluginEventName,
   type PluginEvents,
+  type RequestUrlParam,
+  type RequestUrlResponse,
   type RowMenuContext,
   PLUGIN_EVENTS
 } from '../../../shared/pluginApi'
@@ -75,7 +78,7 @@ export type RuntimeState = {
 
 type Deps = {
   review: ReviewStore
-  api: Pick<Api, 'file' | 'theme'>
+  api: Pick<Api, 'file' | 'theme' | 'pluginApi'>
   locale(): string
   onLocaleChange(cb: (locale: string) => void): Unsubscribe
   notice(text: string): void
@@ -146,6 +149,38 @@ function checkText(what: string, text: unknown): string {
 }
 function checkFn(what: string, fn: unknown): void {
   if (typeof fn !== 'function') throw new TypeError(`${what} must be a function`)
+}
+
+// What requestUrl resolves to: the body as bytes, and as text and JSON when first read.
+function toResponse(res: PluginRequestResult): RequestUrlResponse {
+  let text: string | undefined
+  return Object.freeze({
+    status: res.status,
+    headers: Object.freeze({ ...res.headers }),
+    bytes: res.bytes,
+    get text(): string {
+      return (text ??= new TextDecoder().decode(res.bytes))
+    },
+    get json(): unknown {
+      return JSON.parse(this.text)
+    }
+  })
+}
+
+// Main's calls, failing with just the reason: Electron wraps errors from main as
+// "Error invoking remote method 'plugin-api:…': Error: <reason>".
+function plainErrors<T extends Record<string, (...args: never[]) => Promise<unknown>>>(api: T): T {
+  const wrapped = {} as Record<string, unknown>
+  for (const [name, fn] of Object.entries(api))
+    wrapped[name] = async (...args: never[]) => {
+      try {
+        return await fn(...args)
+      } catch (err) {
+        const text = err instanceof Error ? err.message : String(err)
+        throw new Error(text.replace(/^Error invoking remote method '[^']*': (?:\w*Error: )?/, ''))
+      }
+    }
+  return wrapped as T
 }
 
 export function createPluginRuntime(deps: Deps): PluginRuntime {
@@ -265,6 +300,14 @@ export function createPluginRuntime(deps: Deps): PluginRuntime {
       }
     }
 
+    const main = plainErrors(deps.api.pluginApi)
+    // The open file's generation, so main refuses a call meant for a file closed since.
+    const openGeneration = (): number => {
+      if (!isOpen() || !file) throw new Error('No review file is open')
+      return file.generation
+    }
+    const utf8 = new TextEncoder()
+
     const app: PluginApp = Object.freeze({
       apiVersion: base.apiVersion,
       appVersion: base.appVersion,
@@ -368,7 +411,43 @@ export function createPluginRuntime(deps: Deps): PluginRuntime {
             dispose
           }
           return Object.freeze(handle)
-        }
+        },
+        openDialog: async (options = {}) => main.openDialog(info.id, options),
+        saveDialog: async (options = {}) => main.saveDialog(info.id, options)
+      }),
+      storage: Object.freeze({
+        load: async () => main.loadData(info.id),
+        save: async (data: unknown) => main.saveData(info.id, data)
+      }),
+      fileStorage: Object.freeze({
+        get: async (key: string) => main.fileGet(info.id, key, openGeneration()),
+        set: async (key: string, value: unknown) =>
+          main.fileSet(info.id, key, value, openGeneration()),
+        delete: async (key: string) => main.fileDelete(info.id, key, openGeneration()),
+        keys: async () => main.fileKeys(info.id, openGeneration())
+      }),
+      async requestUrl(request) {
+        const {
+          throw: throws = true,
+          contentType,
+          ...input
+        } = typeof request === 'string' ? ({ url: request } as RequestUrlParam) : request
+        if (contentType) input.headers = { 'content-type': contentType, ...input.headers }
+        const res = await main.request(info.id, input)
+        if (throws && res.status >= 400)
+          throw new Error(`Request failed, status ${res.status}: ${input.url}`)
+        return toResponse(res)
+      },
+      fs: Object.freeze({
+        readText: async (path: string) =>
+          new TextDecoder().decode(await main.fsRead(info.id, path)),
+        readBytes: async (path: string) => main.fsRead(info.id, path),
+        writeText: async (path: string, text: string) =>
+          main.fsWrite(info.id, path, utf8.encode(String(text))),
+        writeBytes: async (path: string, bytes: Uint8Array) => main.fsWrite(info.id, path, bytes),
+        list: async (path: string) => main.fsList(info.id, path),
+        exists: async (path: string) => main.fsExists(info.id, path),
+        mkdir: async (path: string) => main.fsMkdir(info.id, path)
       }),
       settings: Object.freeze({
         addSection(section) {

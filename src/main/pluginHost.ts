@@ -1,6 +1,6 @@
 import { app, BrowserWindow, net, protocol } from 'electron'
 import { execFile } from 'child_process'
-import { existsSync, rmSync, writeFileSync } from 'fs'
+import { existsSync } from 'fs'
 import { join } from 'path'
 import { pathToFileURL } from 'url'
 import type { PluginErrorReport, PluginsState, RunnablePlugin } from '../shared/ipc'
@@ -8,6 +8,7 @@ import { dialog } from './dialogs'
 import { t } from './i18n'
 import { createLogger, log, type Logger } from './log'
 import { listPlugins, pluginFile, toInfo, type ListedPlugin } from './plugins'
+import { createMarker, startChoice } from './restricted'
 import { closeReview, config } from './review'
 import { logsDir } from './userData'
 
@@ -24,7 +25,11 @@ export const pluginsRoot = (): string => join(app.getPath('userData'), 'Plugins'
 // to start with them off. Restricted lasts for this session only; settings don't change.
 
 const OFF_SWITCH = '--plugins-off'
-const markerFile = (): string => join(app.getPath('userData'), 'plugins-running')
+let marker: ReturnType<typeof createMarker> | null = null
+const theMarker = (): ReturnType<typeof createMarker> =>
+  (marker ??= createMarker(join(app.getPath('userData'), 'plugins-running'), (err) =>
+    log.error(`Could not update the plugins marker: ${String(err)}`)
+  ))
 let restricted = process.argv.includes(OFF_SWITCH)
 let running = false // plugin code may be running in the page this session
 let shiftCheck: Promise<boolean> = Promise.resolve(false)
@@ -37,12 +42,7 @@ const pluginsWouldRun = (): boolean => {
 function setRunning(on: boolean): void {
   if (on === running) return
   running = on
-  try {
-    if (on) writeFileSync(markerFile(), new Date().toISOString(), 'utf8')
-    else rmSync(markerFile(), { force: true })
-  } catch (err) {
-    log.error(`Could not update the plugins marker: ${String(err)}`)
-  }
+  theMarker().set(on)
 }
 
 // Shift held at launch (Obsidian-style). Electron can't read key state, so on Windows ask
@@ -67,13 +67,14 @@ function shiftHeld(): Promise<boolean> {
 
 // At startup, after the app is ready and before the window opens.
 export function decideRestricted(): void {
-  // Read once, then removed whatever happens: otherwise a session that runs no plugins
-  // (e.g. --plugins-off) would leave it, and the next start would ask again.
-  const crashed = existsSync(markerFile())
-  rmSync(markerFile(), { force: true })
-  if (restricted || !pluginsWouldRun()) return
+  const choice = startChoice({
+    offSwitch: restricted,
+    markerFound: theMarker().takeFound(),
+    pluginsWouldRun: pluginsWouldRun()
+  })
+  if (choice === 'off' || !pluginsWouldRun()) return
   shiftCheck = shiftHeld()
-  if (!crashed) return
+  if (choice !== 'ask') return
   log.warn('Plugins were running when the app last stopped without quitting.')
   const answer = dialog.showMessageBoxSync({
     type: 'warning',
@@ -150,6 +151,37 @@ export function pluginsState(): PluginsState {
 // id -> folder of the plugins the page may load files from right now.
 let served = new Map<string, string>()
 
+// A plugin that stops running keeps the plugin API (not plugin://) this long, so its
+// onunload can still save (this.saveData, fileStorage), as Obsidian plugins usually do.
+export const UNLOAD_GRACE_MS = 15_000
+const leaving = new Map<string, { folder: string; until: number }>()
+
+function setServed(next: Map<string, string>): void {
+  const until = Date.now() + UNLOAD_GRACE_MS
+  for (const [id, folder] of served) if (!next.has(id)) leaving.set(id, { folder, until })
+  for (const id of next.keys()) leaving.delete(id)
+  served = next
+}
+
+// The folder of a plugin running now, or stopped within the grace period; else undefined.
+// Gates every plugin API call in main (pluginApi.ts).
+export function runningFolder(id: string): string | undefined {
+  const folder = served.get(id)
+  if (folder) return folder
+  const left = leaving.get(id)
+  if (left && Date.now() < left.until) return left.folder
+  leaving.delete(id)
+  return undefined
+}
+
+// After a plugin is disabled or deleted, or community plugins are turned off: main stops
+// serving those plugins itself, rather than waiting for the page to ask again.
+export function stopUnwanted(): void {
+  const { communityPlugins, enabledPlugins } = config.get()
+  const keep = communityPlugins && !restricted ? new Set(enabledPlugins) : new Set<string>()
+  setServed(new Map([...served].filter(([, folder]) => keep.has(folder))))
+}
+
 // What the page should run now; also what plugin:// serves.
 export async function runnablePlugins(): Promise<RunnablePlugin[]> {
   if (!restricted && (await shiftCheck)) {
@@ -173,7 +205,7 @@ export async function runnablePlugins(): Promise<RunnablePlugin[]> {
           : []
       )
     : []
-  served = new Map(list.map((p) => [p.id, p.folder]))
+  setServed(new Map(list.map((p) => [p.id, p.folder])))
   setRunning(list.length > 0)
   return list
 }

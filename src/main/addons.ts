@@ -10,7 +10,7 @@ import {
   type ThemesState
 } from '../shared/ipc'
 import { log } from './log'
-import { endRestricted, pluginsRoot, pluginsState } from './pluginHost'
+import { endRestricted, pluginsRoot, pluginsState, stopUnwanted } from './pluginHost'
 import { config, liveWindow } from './review'
 import {
   installTheme,
@@ -175,6 +175,7 @@ export function setPluginEnabled(folder: string, enabled: boolean): PluginsState
   if (enabled && plugin.error) throw new Error(plugin.error)
   const others = config.get().enabledPlugins.filter((f) => f !== folder)
   config.update({ enabledPlugins: enabled ? [...others, folder] : others })
+  if (!enabled) stopUnwanted()
   log.info(`Plugin ${folder} ${enabled ? 'enabled' : 'disabled'}`)
   return pluginsState()
 }
@@ -182,6 +183,7 @@ export function setPluginEnabled(folder: string, enabled: boolean): PluginsState
 // The page shows the full-access warning before asking to turn this on.
 export function setCommunityPlugins(on: boolean): PluginsState {
   config.update({ communityPlugins: on, ...(on ? { communityPluginsWarned: true } : {}) })
+  if (!on) stopUnwanted()
   log.info(`Community plugins turned ${on ? 'on' : 'off'}`)
   return pluginsState()
 }
@@ -197,5 +199,6 @@ export async function deletePlugin(folder: string): Promise<PluginsState> {
   await shell.trashItem(join(pluginsRoot(), folder))
   log.info(`Moved plugin ${folder} to the Recycle Bin`)
   config.update({ enabledPlugins: config.get().enabledPlugins.filter((f) => f !== folder) })
+  stopUnwanted()
   return pluginsState()
 }

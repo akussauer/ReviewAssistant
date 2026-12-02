@@ -1,4 +1,13 @@
-import type { CellValue, ColumnType, ListStyle, TabType } from './ipc'
+import type {
+  CellValue,
+  ColumnType,
+  ListStyle,
+  PluginFsEntry,
+  PluginOpenDialogInput,
+  PluginRequestInput,
+  PluginSaveDialogInput,
+  TabType
+} from './ipc'
 
 // The plugin API (spec §15, plan M12): what a plugin sees as `this.app`, also passed to
 // `onload(ra)`. Version 1. Within one apiVersion things are only added; a change bumps it.
@@ -133,12 +142,57 @@ export type ConfirmOptions = {
   cancelText?: string // default "Cancel"
 }
 
+export type { PluginFsEntry, PluginOpenDialogInput, PluginSaveDialogInput }
+
 export type PluginUi = {
   notice(text: string): void // a short message in the status bar
   confirm(options: ConfirmOptions): Promise<boolean>
   addRowMenuItem(item: RowMenuItem): Dispose
   addStatusBarItem(): { el: HTMLElement; dispose: Dispose }
   addPanel(panel: PanelSpec): PanelHandle
+  // The app's own file dialogs; null = cancelled.
+  openDialog(options?: PluginOpenDialogInput): Promise<string[] | null>
+  saveDialog(options?: PluginSaveDialogInput): Promise<string | null>
+}
+
+// ---- Storage, network, files (done by the app's main process)
+
+// JSON values: text, numbers, true/false, null, lists and plain objects of them.
+export type PluginStorage = {
+  load(): Promise<unknown> // what save() last stored; null if nothing yet
+  save(data: unknown): Promise<void> // <userData>/Plugins/<folder>/data.json, ≤ 10 million chars
+}
+
+// Kept inside the open .review file (so it travels with it), per plugin and key. Calls
+// reject while no file is open, and a call started for a file closed meanwhile.
+export type PluginFileStorage = {
+  get(key: string): Promise<unknown> // undefined if not set
+  set(key: string, value: unknown): Promise<void> // up to 5 million characters as JSON
+  delete(key: string): Promise<void>
+  keys(): Promise<string[]>
+}
+
+export type RequestUrlParam = PluginRequestInput & {
+  contentType?: string // sets the content-type header
+  throw?: boolean // default true: a status of 400 or more rejects
+}
+export type RequestUrlResponse = {
+  readonly status: number
+  readonly headers: Readonly<Record<string, string>> // names in lower case
+  readonly bytes: Uint8Array
+  readonly text: string // the body as UTF-8
+  readonly json: unknown // the body parsed as JSON; throws if it isn't
+}
+
+// Files anywhere the user can reach, by absolute path (full access: spec §15).
+export type PluginFs = {
+  readText(path: string): Promise<string> // UTF-8
+  readBytes(path: string): Promise<Uint8Array>
+  writeText(path: string, text: string): Promise<void>
+  writeBytes(path: string, bytes: Uint8Array): Promise<void> // not the open review file
+  list(path: string): Promise<PluginFsEntry[]>
+  exists(path: string): Promise<boolean>
+  mkdir(path: string): Promise<void> // with any missing parent folders
 }
 
 export type SettingsSection = {
@@ -163,6 +217,11 @@ export type PluginApp = {
   readonly commands: { register(command: PluginCommand): Dispose }
   readonly ui: PluginUi
   readonly settings: { addSection(section: SettingsSection): Dispose }
+  readonly storage: PluginStorage
+  readonly fileStorage: PluginFileStorage
+  // Network requests through the app, without the page's CORS limits (like Obsidian's).
+  requestUrl(request: string | RequestUrlParam): Promise<RequestUrlResponse>
+  readonly fs: PluginFs
 }
 
 export type PluginManifest = {

@@ -21,6 +21,9 @@ import {
   type MarkdownExportInput,
   type MarkdownSettings,
   type PluginErrorReport,
+  type PluginOpenDialogInput,
+  type PluginRequestInput,
+  type PluginSaveDialogInput,
   type SendInput,
   type Settings,
   type CellValue,
@@ -286,3 +289,67 @@ export const PluginErrorReportSchema = z.object({
   phase: z.enum(['load', 'onload', 'onunload', 'runtime']),
   message: z.string().max(10_000)
 }) satisfies z.ZodType<PluginErrorReport>
+
+// ---- The plugin API's main-side half (spec §15)
+
+const PluginStorageKey = z.string().min(1).max(200)
+const Generation = z.number().int().nonnegative()
+// An absolute path: plugins have full file access (spec §15), so only the form is checked.
+const AbsolutePath = z
+  .string()
+  .min(1)
+  .max(4096)
+  .refine((p) => /^([a-zA-Z]:[\\/]|[\\/]{2}[^\\/]|\/)/.test(p), 'Use an absolute path')
+const Bytes = z.instanceof(Uint8Array)
+
+export const PluginIdOnly = z.object({ id: PluginIdSchema })
+export const PluginSaveDataSchema = z.object({ id: PluginIdSchema, data: z.json() })
+export const PluginFileKeySchema = z.object({
+  id: PluginIdSchema,
+  key: PluginStorageKey,
+  generation: Generation
+})
+export const PluginFileSetSchema = PluginFileKeySchema.extend({ value: z.json() })
+export const PluginFileKeysSchema = z.object({ id: PluginIdSchema, generation: Generation })
+export const PluginRequestSchema = z.object({
+  id: PluginIdSchema,
+  input: z.object({
+    url: z
+      .string()
+      .max(8192)
+      .regex(/^https?:\/\//i, 'Use an http:// or https:// address'),
+    method: z
+      .string()
+      .regex(/^[A-Za-z]{1,16}$/)
+      .optional(),
+    headers: z.record(z.string().max(200), z.string().max(16_384)).optional(),
+    body: z.union([z.string(), Bytes]).optional()
+  })
+}) satisfies z.ZodType<{ id: string; input: PluginRequestInput }>
+export const PluginPathSchema = z.object({ id: PluginIdSchema, path: AbsolutePath })
+export const PluginFsWriteSchema = PluginPathSchema.extend({ data: Bytes })
+const FileFilters = z
+  .array(
+    z.object({
+      name: z.string().max(200),
+      extensions: z.array(z.string().regex(/^(\*|[A-Za-z0-9_-]{1,32})$/)).max(50)
+    })
+  )
+  .max(20)
+export const PluginOpenDialogSchema = z.object({
+  id: PluginIdSchema,
+  input: z.object({
+    title: z.string().max(200).optional(),
+    filters: FileFilters.optional(),
+    multiple: z.boolean().optional(),
+    folders: z.boolean().optional()
+  })
+}) satisfies z.ZodType<{ id: string; input: PluginOpenDialogInput }>
+export const PluginSaveDialogSchema = z.object({
+  id: PluginIdSchema,
+  input: z.object({
+    title: z.string().max(200).optional(),
+    defaultPath: z.string().max(4096).optional(),
+    filters: FileFilters.optional()
+  })
+}) satisfies z.ZodType<{ id: string; input: PluginSaveDialogInput }>

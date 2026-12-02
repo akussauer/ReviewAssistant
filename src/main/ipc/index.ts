@@ -18,6 +18,16 @@ import {
   PathInput,
   PluginEnabledSchema,
   PluginErrorReportSchema,
+  PluginFileKeySchema,
+  PluginFileKeysSchema,
+  PluginFileSetSchema,
+  PluginFsWriteSchema,
+  PluginIdOnly,
+  PluginOpenDialogSchema,
+  PluginPathSchema,
+  PluginRequestSchema,
+  PluginSaveDataSchema,
+  PluginSaveDialogSchema,
   ProviderSchema,
   RowCreateSchema,
   SearchBarSchema,
@@ -107,6 +117,22 @@ import {
 } from '../addons'
 import { logPluginError, pluginsState, runnablePlugins } from '../pluginHost'
 import {
+  fileDelete,
+  fileGet,
+  fileKeys,
+  fileSet,
+  fsExists,
+  fsList,
+  fsMkdir,
+  fsRead,
+  fsWrite,
+  loadPluginData,
+  pluginOpenDialog,
+  pluginRequest,
+  pluginSaveDialog,
+  savePluginData
+} from '../pluginApi'
+import {
   assistantStatus,
   attachDialog,
   cachedModels,
@@ -194,6 +220,31 @@ export function registerIpc({ dev }: { dev: boolean }): void {
   handle(IPC.pluginsOpenFolder, NoInput, openPluginsFolder)
   handle(IPC.pluginsRunnable, NoInput, runnablePlugins)
   handle(IPC.pluginsReportError, PluginErrorReportSchema, logPluginError)
+  // The plugin API's main-side half (spec §15); each refuses plugins that aren't running.
+  handle(IPC.pluginLoadData, PluginIdOnly, ({ id }) => loadPluginData(id))
+  handle(IPC.pluginSaveData, PluginSaveDataSchema, ({ id, data }) => savePluginData(id, data))
+  handle(IPC.pluginFileGet, PluginFileKeySchema, ({ id, key, generation }) =>
+    fileGet(id, key, generation)
+  )
+  handle(IPC.pluginFileSet, PluginFileSetSchema, ({ id, key, value, generation }) =>
+    fileSet(id, key, value, generation)
+  )
+  handle(IPC.pluginFileDelete, PluginFileKeySchema, ({ id, key, generation }) =>
+    fileDelete(id, key, generation)
+  )
+  handle(IPC.pluginFileKeys, PluginFileKeysSchema, ({ id, generation }) => fileKeys(id, generation))
+  handle(IPC.pluginRequest, PluginRequestSchema, ({ id, input }) => pluginRequest(id, input))
+  handle(IPC.pluginFsRead, PluginPathSchema, ({ id, path }) => fsRead(id, path))
+  handle(IPC.pluginFsWrite, PluginFsWriteSchema, ({ id, path, data }) => fsWrite(id, path, data))
+  handle(IPC.pluginFsList, PluginPathSchema, ({ id, path }) => fsList(id, path))
+  handle(IPC.pluginFsExists, PluginPathSchema, ({ id, path }) => fsExists(id, path))
+  handle(IPC.pluginFsMkdir, PluginPathSchema, ({ id, path }) => fsMkdir(id, path))
+  handle(IPC.pluginOpenDialog, PluginOpenDialogSchema, ({ id, input }) =>
+    pluginOpenDialog(id, input)
+  )
+  handle(IPC.pluginSaveDialog, PluginSaveDialogSchema, ({ id, input }) =>
+    pluginSaveDialog(id, input)
+  )
 
   // ---- Columns
   handle(IPC.columnsCreate, ColumnCreateSchema, (input) => createColumn(getDb(), input))
