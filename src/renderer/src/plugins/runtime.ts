@@ -205,17 +205,24 @@ export function createPluginRuntime(deps: Deps): PluginRuntime {
       for (const l of [...set]) if (l.name === event.name) l.run(payload)
   }
 
-  // Adds `item` to one of the lists; returns what removes it again.
+  // Adds `item` to one of the lists; returns what removes it again, with `update` to
+  // change it in place (keeping its position, e.g. for a hotkey suggestion's priority).
   const add = <K extends Exclude<keyof RuntimeState, 'confirms'>>(
     list: K,
     item: RuntimeState[K][number]
-  ): Dispose => {
-    store.setState((s) => ({ [list]: [...s[list], item] }) as Partial<RuntimeState>)
-    return () =>
-      store.setState(
-        (s) =>
-          ({ [list]: (s[list] as unknown[]).filter((x) => x !== item) }) as Partial<RuntimeState>
-      )
+  ): Dispose & { update(change: Partial<RuntimeState[K][number]>): void } => {
+    let current = item
+    const set = (f: (items: unknown[]) => unknown[]): void =>
+      store.setState((s) => ({ [list]: f(s[list] as unknown[]) }) as Partial<RuntimeState>)
+    set((items) => [...items, item])
+    const dispose = (): void => set((items) => items.filter((x) => x !== current))
+    return Object.assign(dispose, {
+      update(change: Partial<RuntimeState[K][number]>) {
+        const next = { ...current, ...change }
+        set((items) => items.map((x) => (x === current ? next : x)))
+        current = next
+      }
+    })
   }
 
   const activeTab = (): ReturnType<ReviewStore['getState']>['tabs'][number] | undefined => {
@@ -273,6 +280,7 @@ export function createPluginRuntime(deps: Deps): PluginRuntime {
     // After unloading (e.g. an async onload still running when the plugin was disabled),
     // registering does nothing: it would otherwise stay for good and block re-enabling.
     const noop: Dispose = () => {}
+    const renames = new Map<string, (name: string) => void>() // command key -> rename it
 
     const review_: PluginApp['review'] = {
       isOpen,
@@ -292,6 +300,12 @@ export function createPluginRuntime(deps: Deps): PluginRuntime {
         const s = review.getState()
         const ids = scopedRowIds(s, options.tab ?? s.activeTabId, options.scope ?? 'all')
         return ids.flatMap((id) => (s.rowsById[id] ? [toPluginRow(s.rowsById[id], s.columns)] : []))
+      },
+      getRowIds: (options = {}) => {
+        if (!isOpen()) return []
+        const s = review.getState()
+        const ids = scopedRowIds(s, options.tab ?? s.activeTabId, options.scope ?? 'all')
+        return ids.filter((id) => s.rowsById[id] !== undefined)
       },
       getRow: (id) => {
         const s = review.getState()
@@ -336,7 +350,20 @@ export function createPluginRuntime(deps: Deps): PluginRuntime {
             )
           if (!live) return noop
           taken(store.getState().commands, key, 'Command')
-          return track(add('commands', { ...from, key, name, hotkey, run: guard(command.run) }))
+          const added = add('commands', { ...from, key, name, hotkey, run: guard(command.run) })
+          renames.set(key, (next) => added.update({ name: next }))
+          return track(() => {
+            renames.delete(key)
+            added()
+          })
+        },
+        setName(id, name) {
+          const key = commandKey(info.id, checkId('A command', id))
+          const next = checkText('A command’s name', name)
+          const rename = renames.get(key)
+          if (!live) return
+          if (!rename) throw new Error(`Command "${id}" isn’t registered`)
+          rename(next)
         }
       }),
       ui: Object.freeze({
@@ -395,9 +422,8 @@ export function createPluginRuntime(deps: Deps): PluginRuntime {
           el.dataset.plugin = info.id
           const onOpen = guard((tabId: number) => spec.onOpen(el, tabId))
           const onClose = guard(() => spec.onClose?.(el), true)
-          const dispose = live
-            ? track(add('panels', { ...from, key, title, el, onOpen, onClose }))
-            : noop
+          const added = live ? add('panels', { ...from, key, title, el, onOpen, onClose }) : null
+          const dispose = added ? track(added) : noop
           const isShown = (): boolean => isOpen() && activeTab()?.view.pluginPanel === key
           const handle: PanelHandle = {
             el,
@@ -408,6 +434,10 @@ export function createPluginRuntime(deps: Deps): PluginRuntime {
             },
             toggle: () => (isShown() ? handle.close() : handle.open()),
             isOpen: isShown,
+            setTitle: (next) => {
+              const text = checkText('A panel’s title', next)
+              if (live) added?.update({ title: text })
+            },
             dispose
           }
           return Object.freeze(handle)

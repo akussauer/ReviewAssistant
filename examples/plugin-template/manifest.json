@@ -1,0 +1,8 @@
+{
+  "id": "sample-plugin",
+  "name": "Sample Plugin",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "author": "Your name",
+  "description": "A starting point for your own Review Assistant plugin."
+}

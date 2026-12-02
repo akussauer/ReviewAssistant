@@ -60,10 +60,12 @@ function PanelFrame({ panel, tab }: { panel: RegisteredPanel; tab: Tab }): React
   const t = useT()
 
   // The plugin hears when its panel is shown and hidden (ElementSlot has placed it first).
+  // Not when only its title changes (setTitle keeps the same callbacks).
+  const { onOpen, onClose } = panel
   useEffect(() => {
-    panel.onOpen(tab.id)
-    return () => panel.onClose()
-  }, [panel, tab.id])
+    onOpen(tab.id)
+    return () => onClose()
+  }, [onOpen, onClose, tab.id])
 
   const startDrag = (e: React.PointerEvent<HTMLDivElement>): void => {
     const handle = e.currentTarget

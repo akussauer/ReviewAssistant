@@ -60,6 +60,8 @@ export type ReviewReader = {
   getActiveTab(): PluginTab | null
   // tab: a tab id (default: the active tab) · scope: default 'all'.
   getRows(options?: { tab?: number; scope?: RowScope }): PluginRow[]
+  // Just the ids, in the same order: cheaper, e.g. with a cache filled by getRow.
+  getRowIds(options?: { tab?: number; scope?: RowScope }): number[]
   getRow(id: number): PluginRow | null
 }
 
@@ -132,6 +134,7 @@ export type PanelHandle = {
   close(): void
   toggle(): void
   isOpen(): boolean // in the active tab
+  setTitle(title: string): void // e.g. when the app's language changes
   dispose: Dispose
 }
 
@@ -214,7 +217,12 @@ export type PluginApp = {
   readonly events: {
     on<K extends PluginEventName>(name: K, listener: (payload: PluginEvents[K]) => void): Dispose
   }
-  readonly commands: { register(command: PluginCommand): Dispose }
+  readonly commands: {
+    register(command: PluginCommand): Dispose
+    // Renames a registered command in place (e.g. when the app's language changes); it
+    // keeps its hotkey.
+    setName(id: string, name: string): void
+  }
   readonly ui: PluginUi
   readonly settings: { addSection(section: SettingsSection): Dispose }
   readonly storage: PluginStorage

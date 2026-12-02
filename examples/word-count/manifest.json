@@ -1,0 +1,8 @@
+{
+  "id": "word-count",
+  "name": "Word count",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "author": "Review Assistant",
+  "description": "A side panel counting the words in each text column of the active tab."
+}

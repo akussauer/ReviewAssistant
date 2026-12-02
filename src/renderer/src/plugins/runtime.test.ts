@@ -195,6 +195,7 @@ describe('the plugin runtime', () => {
     expect(app.review.isOpen()).toBe(true)
     expect(app.review.fileName()).toBe('a.review')
     expect(app.review.getRows().map((r) => r.text.Title)).toEqual(['A', 'B'])
+    expect(app.review.getRowIds()).toEqual(app.review.getRows().map((r) => r.id))
     expect(app.review.getActiveTab()).toEqual({ id: 1, label: 'Main', type: 'main', rowCount: 2 })
     expect(app.app.language()).toBe('de')
     expect(() => {
@@ -208,6 +209,7 @@ describe('the plugin runtime', () => {
     const { app } = runtime.createApp(info('wc'), BASE, () => {})
     expect(app.review.isOpen()).toBe(false)
     expect(app.review.getRows()).toEqual([])
+    expect(app.review.getRowIds()).toEqual([])
     expect(app.review.getRow(1)).toBeNull()
   })
 
@@ -240,6 +242,31 @@ describe('the plugin runtime', () => {
     )
     expect(() => app.commands.register({ id: 'has space', name: 'X', run: () => {} })).toThrow()
     expect(() => app.commands.register({ id: 'x', name: '', run: () => {} })).toThrow()
+  })
+
+  it('renames commands and panels in place, so they keep their order and callbacks', () => {
+    const { runtime } = setup()
+    const { app, dispose } = runtime.createApp(info('wc'), BASE, () => {})
+    const run = (): void => {}
+    const off = app.commands.register({ id: 'a', name: 'A', hotkey: 'CmdOrCtrl+Alt+W', run })
+    app.commands.register({ id: 'b', name: 'B', run })
+    const panel = app.ui.addPanel({ id: 'p', title: 'Words', onOpen: run })
+    const before = runtime.store.getState().panels[0]
+    app.commands.setName('a', 'Ä')
+    panel.setTitle('Wörter')
+    const s = runtime.store.getState()
+    expect(s.commands.map((c) => [c.name, c.hotkey])).toEqual([
+      ['Ä', 'CmdOrCtrl+Alt+W'],
+      ['B', undefined]
+    ])
+    expect(s.panels[0].title).toBe('Wörter')
+    expect(s.panels[0].onOpen).toBe(before.onOpen)
+    expect(() => app.commands.setName('missing', 'X')).toThrow('isn’t registered')
+    off() // the renamed command is still the one removed
+    expect(runtime.store.getState().commands.map((c) => c.name)).toEqual(['B'])
+    expect(() => app.commands.setName('a', 'X')).toThrow()
+    dispose()
+    expect(runtime.store.getState().panels).toEqual([])
   })
 
   it('passes errors from plugin callbacks to onError, never to the app', async () => {
