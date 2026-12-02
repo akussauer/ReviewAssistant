@@ -16,7 +16,8 @@ export type TabChat = {
   messages: ChatMessage[]
   loaded: boolean
   // While a reply is coming: the question just sent, and the reply so far.
-  sending: { question: string; context: string[]; reply: string } | null
+  // tool: a plugin tool the assistant is using right now (spec §15), by title.
+  sending: { question: string; context: string[]; reply: string; tool: string | null } | null
   error: string | null
   files: AttachedFile[]
   includeRows: boolean // the "This tab" chip; removed for one message at most
@@ -91,10 +92,17 @@ export function createAssistantStore(api: Api): AssistantStore {
           .then((providers) => set({ providers }))
           .catch((err) => console.error('Could not read the AI providers', err))
         const offProviders = api.assistant.onProvidersChange((providers) => set({ providers }))
-        const offChunk = api.assistant.onChunk(({ tabId, generation, text }) => {
+        const offChunk = api.assistant.onChunk(({ tabId, generation, text, tool }) => {
           const sending = get().chats[tabId]?.sending
           if (generation !== get().generation || !sending) return
-          patch(tabId, { sending: { ...sending, reply: sending.reply + text } })
+          // A plugin tool in use is shown until the reply's text carries on.
+          patch(tabId, {
+            sending: {
+              ...sending,
+              reply: sending.reply + text,
+              tool: tool ?? (text ? null : sending.tool)
+            }
+          })
         })
         return () => {
           offStatus()
@@ -131,7 +139,7 @@ export function createAssistantStore(api: Api): AssistantStore {
         const gen = get().generation
         if (sending || gen === undefined) return
         const context = files.map((f) => f.name)
-        patch(tabId, { sending: { question: text, context, reply: '' }, error: null })
+        patch(tabId, { sending: { question: text, context, reply: '', tool: null }, error: null })
         try {
           const result = await api.assistant.send({
             tabId,

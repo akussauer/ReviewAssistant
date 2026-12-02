@@ -1,0 +1,8 @@
+{
+  "id": "abstract-summary",
+  "name": "Abstract summary",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "author": "Review Assistant",
+  "description": "Gives the assistant a tool that summarises the abstracts of studies, using your AI model."
+}

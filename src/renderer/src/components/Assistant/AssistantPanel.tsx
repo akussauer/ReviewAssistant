@@ -15,7 +15,13 @@ import {
   tabModel,
   tokensFor
 } from '../../../../shared/assistant'
-import { DEFAULT_SETTINGS, MAIN_TAB_ID, type ChatMessage, type Tab } from '../../../../shared/ipc'
+import {
+  DEFAULT_SETTINGS,
+  MAIN_TAB_ID,
+  TOOL_CONTEXT_PREFIX,
+  type ChatMessage,
+  type Tab
+} from '../../../../shared/ipc'
 import { assistantStore, reviewStore, useAssistant, useReview } from '../../store'
 import type { TabChat } from '../../store/assistant'
 import {
@@ -430,10 +436,13 @@ function Messages(props: {
           <FilesNote context={sending.context} />
           <UserBubble text={sending.question} />
           <div className="rounded-lg bg-muted/60 px-3 py-2 text-sm">
-            {sending.reply ? (
-              <Markdown text={sending.reply} />
-            ) : (
-              <span className="animate-pulse text-muted-foreground">{t('assistant.thinking')}</span>
+            {sending.reply && <Markdown text={sending.reply} />}
+            {(sending.tool || !sending.reply) && (
+              <span className="animate-pulse text-muted-foreground">
+                {sending.tool
+                  ? `🔧 ${t('assistant.usingTool', { tool: sending.tool })}`
+                  : t('assistant.thinking')}
+              </span>
             )}
           </div>
         </>
@@ -462,7 +471,22 @@ function Bubble({ message }: { message: ChatMessage }): React.JSX.Element {
   return (
     <div className="rounded-lg bg-muted/60 px-3 py-2 text-sm" title={message.model ?? undefined}>
       <Markdown text={message.content} />
+      <ToolsNote context={message.context} />
     </div>
+  )
+}
+
+// The plugin tools a reply used (spec §15), saved with it.
+function ToolsNote({ context }: { context: string[] }): React.JSX.Element | null {
+  const t = useT()
+  const titles = context.flatMap((c) =>
+    c.startsWith(TOOL_CONTEXT_PREFIX) ? [c.slice(TOOL_CONTEXT_PREFIX.length)] : []
+  )
+  if (titles.length === 0) return null
+  return (
+    <p className="mt-1 text-[11px] text-muted-foreground">
+      🔧 {t('assistant.usedTools', { names: titles.join(', ') })}
+    </p>
   )
 }
 

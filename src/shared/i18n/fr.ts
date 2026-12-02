@@ -561,6 +561,8 @@ export const fr: Messages<En> = {
     empty:
       'Posez des questions sur les lignes affichées dans cet onglet. L’assistant peut les lire mais ne les modifie jamais.',
     thinking: 'Réflexion…',
+    usingTool: 'Utilise {tool}…',
+    usedTools: 'Utilisé : {names}',
     attachTooltip: 'Joindre des fichiers .txt, .md ou .pdf au prochain message',
     rowsChipTooltip:
       'Les lignes affichées dans cet onglet (après filtres), avec toutes les colonnes. Retirez-le pour ne pas les envoyer avec le prochain message.',
@@ -700,6 +702,7 @@ export const fr: Messages<En> = {
       'Ce message est trop long pour le modèle. Retirez la puce de l’onglet ou certains fichiers, ou choisissez un modèle avec un contexte plus grand.',
     stopped: 'Arrêté',
     emptyReply: 'La réponse était vide',
+    tooManyTools: 'Arrêté après {count} tours d’utilisation d’outils',
     noSafeStorage:
       'Cet ordinateur ne peut pas stocker la clé de façon sécurisée ; elle n’a donc pas été enregistrée'
   },

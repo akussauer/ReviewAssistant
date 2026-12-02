@@ -16,6 +16,8 @@ import {
   MAX_SPELLCHECK_LANGUAGES,
   type PluginAiRequest,
   type PluginProviderInput,
+  type PluginToolInput,
+  type PluginToolOutcome,
   type AssistantSettings,
   type ConnectionInput,
   type ExportKind,
@@ -424,6 +426,35 @@ export const PluginAiUsageSchema = z.object({
   missing: z.boolean(),
   requests: z.number().int().min(0)
 })
+
+// ra.ai.registerTool. The model sees "<plugin id>__<name>", which providers allow up to
+// 64 characters of letters, digits, _ and -.
+export const TOOL_NAME = /^[A-Za-z0-9_-]{1,64}$/
+export const PluginToolSchema = z.object({
+  name: z.string().regex(TOOL_NAME, 'A tool’s name can have letters, digits, _ and - only'),
+  title: z.string().trim().min(1).max(60).optional(),
+  description: z.string().trim().min(1, 'A tool needs a description').max(2000),
+  inputSchema: z
+    .record(z.string(), z.json())
+    .refine((s) => s.type === 'object', 'A tool’s inputSchema must have type: "object"')
+    .refine((s) => JSON.stringify(s).length <= 20_000, 'A tool’s inputSchema is too large')
+}) satisfies z.ZodType<PluginToolInput>
+export const PluginSetToolsSchema = z
+  .object({
+    id: PluginIdSchema,
+    tools: z
+      .array(PluginToolSchema)
+      .max(50)
+      .refine((t) => new Set(t.map((x) => x.name)).size === t.length, 'A tool name is used twice')
+  })
+  .refine(
+    ({ id, tools }) => tools.every((t) => `${id}__${t.name}`.length <= 64),
+    'A tool’s name is too long together with the plugin’s id (64 characters at most)'
+  )
+export const PluginToolOutcomeSchema = z.union([
+  z.object({ callId: AiRequestId, ok: z.literal(true), result: z.string().max(1_000_000) }),
+  z.object({ callId: AiRequestId, ok: z.literal(false), error: z.string().max(10_000) })
+]) satisfies z.ZodType<PluginToolOutcome>
 
 export const PluginSetProvidersSchema = z.object({
   id: PluginIdSchema,

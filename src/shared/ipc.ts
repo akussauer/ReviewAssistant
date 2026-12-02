@@ -76,6 +76,8 @@ export const IPC = {
   pluginSetProviders: 'plugin-api:set-providers',
   pluginAiComplete: 'plugin-api:ai-complete',
   pluginAiCancel: 'plugin-api:ai-cancel',
+  pluginSetTools: 'plugin-api:set-tools',
+  pluginToolResult: 'plugin-api:tool-result',
   assistantStatus: 'assistant:status',
   assistantProviders: 'assistant:providers',
   assistantRecheck: 'assistant:recheck',
@@ -117,6 +119,8 @@ export const IPC = {
   assistantStatusChanged: 'assistant:status-changed',
   assistantProvidersChanged: 'assistant:providers-changed',
   pluginAiChunk: 'plugin-api:ai-chunk',
+  pluginToolCall: 'plugin-api:tool-call',
+  pluginToolCancel: 'plugin-api:tool-cancel',
   pluginsAiUsageChanged: 'plugins:ai-usage-changed',
   assistantChunk: 'assistant:chunk',
   claudeDesktopStatusChanged: 'claude-desktop:status-changed'
@@ -439,6 +443,7 @@ export type ModelInfo = {
   contextLength: number | null
   priceIn: number | null
   priceOut: number | null
+  tools?: boolean // whether it can use plugin tools, where the provider says (OpenRouter)
 }
 
 // The last key check. 'none': no key saved (for providers that need one).
@@ -485,7 +490,13 @@ export type SendResult = {
   droppedMessages: number // old messages left out to fit
 }
 
-export type AssistantChunk = { tabId: number; generation: number; text: string }
+// A piece of the reply as it arrives; `tool` names a plugin tool the assistant is using
+// right now (spec §15), shown while it runs.
+export type AssistantChunk = { tabId: number; generation: number; text: string; tool?: string }
+
+// A saved assistant message's context entry for each plugin tool it used (spec §15): the
+// tool's title after this prefix, e.g. "tool:Abstract summary".
+export const TOOL_CONTEXT_PREFIX = 'tool:'
 
 // The Claude Desktop connection (spec §10.1). off: the switch is off, nothing listens ·
 // listening: Claude Desktop's extension can read the open review · failed: see reason.
@@ -738,6 +749,22 @@ export function parseAiError(text: string): { code: AiErrorCode | null; message:
   return code ? { code, message: m![2] } : { code: null, message: text }
 }
 
+// A tool a plugin offers the assistant (ra.ai.registerTool, spec §15), as main gets it. The
+// model sees it as "<plugin id>__<name>".
+export type PluginToolInput = {
+  name: string // letters, digits, _ and -
+  title?: string // shown to the user, e.g. "Abstract summary"; default: name
+  description: string // for the model: what it does and when to use it
+  inputSchema: Record<string, unknown> // JSON Schema of the input object ({ type: 'object', … })
+}
+// What the model gets of a tool's result, at most (characters).
+export const TOOL_RESULT_CHARS = 100_000
+// Main asks the page to run a tool; the page answers with toolResult.
+export type PluginToolCall = { callId: string; pluginId: string; name: string; input: unknown }
+export type PluginToolOutcome = { callId: string } & (
+  { ok: true; result: string } | { ok: false; error: string }
+)
+
 export type PluginProviderModel = {
   id: string
   name?: string
@@ -924,6 +951,12 @@ export type Api = {
     ): Promise<PluginAiResult>
     aiCancel(id: string, requestId: string): Promise<void>
     onAiChunk(cb: (chunk: PluginAiChunk) => void): Unsubscribe
+    // The plugin's assistant tools, all of them each time ([] = none).
+    setTools(id: string, tools: PluginToolInput[]): Promise<void>
+    // Main asks for a tool to be run (and maybe stopped); the page answers with toolResult.
+    onToolCall(cb: (call: PluginToolCall) => void): Unsubscribe
+    onToolCancel(cb: (callId: string) => void): Unsubscribe
+    toolResult(outcome: PluginToolOutcome): Promise<void>
   }
   // Claude Desktop connection: turned on with the claudeDesktop setting.
   claudeDesktop: {

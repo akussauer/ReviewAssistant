@@ -95,7 +95,8 @@ describe('assistant store', () => {
     expect(store.getState().chats[3].sending).toEqual({
       question: 'Hi',
       context: ['a.pdf'],
-      reply: 'Hello'
+      reply: 'Hello',
+      tool: null
     })
 
     finish({

@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto'
 import { z } from 'zod'
 import type { Usage } from '../../shared/assistant'
 import type { ModelInfo, Provider } from '../../shared/ipc'
@@ -64,7 +65,10 @@ async function failure(res: Response): Promise<Error> {
         : res.status === 429
           ? t('providers.tooMany')
           : t('providers.answered', { status: String(res.status) })
-  return new Error(detail ? `${what}: ${detail.slice(0, 300)}` : what)
+  // `status` lets the chat tell "this provider doesn't take tools" (400/422) from the rest.
+  return Object.assign(new Error(detail ? `${what}: ${detail.slice(0, 300)}` : what), {
+    status: res.status
+  })
 }
 
 async function request(
@@ -106,7 +110,9 @@ const OpenRouterModels = z.object({
         id: z.string(),
         name: z.string().optional(),
         context_length: z.number().nullish(),
-        pricing: z.object({ prompt: z.string(), completion: z.string() }).loose().nullish()
+        pricing: z.object({ prompt: z.string(), completion: z.string() }).loose().nullish(),
+        // e.g. ["tools", "temperature", …]: a model without "tools" refuses them (404).
+        supported_parameters: z.array(z.string()).nullish().catch(null)
       })
       .loose()
   )
@@ -131,7 +137,8 @@ export async function fetchModels(conn: Connection, fetchFn: Fetch = fetch): Pro
       name: m.name ?? m.id,
       contextLength: m.context_length ?? null,
       priceIn: price(m.pricing?.prompt),
-      priceOut: price(m.pricing?.completion)
+      priceOut: price(m.pricing?.completion),
+      ...(m.supported_parameters ? { tools: m.supported_parameters.includes('tools') } : {})
     }))
   } else {
     // An OpenAI-compatible list has ids only. Ollama's models run locally: free.
@@ -148,25 +155,64 @@ export async function fetchModels(conn: Connection, fetchFn: Fetch = fetch): Pro
   return models.sort((a, b) => a.id.localeCompare(b.id))
 }
 
-export type ChatMessageIn = { role: 'system' | 'user' | 'assistant'; content: string }
-export type StreamPart = { text: string } | { usage: Usage }
+// A tool the model may call (spec §15), and a call it made.
+export type ChatTool = { name: string; description: string; inputSchema: Record<string, unknown> }
+// `invalid`: the call can't be run as given (e.g. its arguments weren't JSON, or were cut
+// off), and the model is told so instead.
+export type ToolCall = { id: string; name: string; input: unknown; invalid?: string }
+
+// The conversation as sent. Besides plain turns: a reply that called tools, and each
+// tool's result (only within one answer; saved chats keep the final text).
+export type ChatMessageIn =
+  | { role: 'system' | 'user' | 'assistant'; content: string }
+  | { role: 'assistant'; content: string; toolCalls: ToolCall[] }
+  | { role: 'tool'; toolCallId: string; content: string; isError?: boolean }
+export type StreamPart = { text: string } | { usage: Usage } | { toolCalls: ToolCall[] }
+
+// The OpenAI format of the conversation.
+function openAiMessages(messages: ChatMessageIn[]): unknown[] {
+  return messages.map((m) => {
+    if (m.role === 'tool') return { role: 'tool', tool_call_id: m.toolCallId, content: m.content }
+    if ('toolCalls' in m)
+      return {
+        role: 'assistant',
+        content: m.content || null,
+        tool_calls: m.toolCalls.map((c) => ({
+          id: c.id,
+          type: 'function',
+          function: { name: c.name, arguments: JSON.stringify(c.input ?? {}) }
+        }))
+      }
+    return { role: m.role, content: m.content }
+  })
+}
 
 // A streamed reply (server-sent events): "data: {json}" lines, ending with "data: [DONE]".
-// Yields pieces of text as they arrive, then the token usage if the provider reports it.
+// Yields pieces of text as they arrive, then the tools the model asks for (if `tools` were
+// offered and it wants any), then the token usage if the provider reports it.
 export async function* streamChat(
   conn: Connection,
   model: string,
   messages: ChatMessageIn[],
   signal: AbortSignal,
-  fetchFn: Fetch = fetch
+  fetchFn: Fetch = fetch,
+  tools: ChatTool[] = []
 ): AsyncGenerator<StreamPart> {
   if (specOf(conn.provider).kind === 'anthropic')
-    return yield* streamAnthropic(conn, model, messages, signal, fetchFn)
+    return yield* streamAnthropic(conn, model, messages, signal, fetchFn, tools)
   const body: Record<string, unknown> = {
     model,
-    messages,
+    messages: openAiMessages(messages),
     stream: true,
-    stream_options: { include_usage: true }
+    stream_options: { include_usage: true },
+    ...(tools.length
+      ? {
+          tools: tools.map((x) => ({
+            type: 'function',
+            function: { name: x.name, description: x.description, parameters: x.inputSchema }
+          }))
+        }
+      : {})
   }
   const res = await request(conn, '/chat/completions', fetchFn, {
     method: 'POST',
@@ -174,8 +220,18 @@ export async function* streamChat(
     signal
   })
   if (!res.body) throw new Error(t('providers.emptyBody'))
+  // Tool calls arrive in pieces: the id and name first, the arguments as text. Pieces
+  // carry an index; some servers leave it out, and a new id then starts a new call.
+  const calls: { id: string; name: string; args: string }[] = []
+  const callFor = (piece: { index?: number; id?: string | null }): (typeof calls)[number] => {
+    const at =
+      piece.index ??
+      (piece.id && piece.id !== calls.at(-1)?.id ? calls.length : Math.max(0, calls.length - 1))
+    return (calls[at] ??= { id: '', name: '', args: '' })
+  }
+  let usage: Usage | undefined
   for await (const data of sseData(res.body)) {
-    if (data === '[DONE]') return
+    if (data === '[DONE]') break
     let json: unknown
     try {
       json = JSON.parse(data)
@@ -188,9 +244,37 @@ export async function* streamChat(
       const e = chunk.data.error
       throw new Error(typeof e === 'string' ? e : (e.message ?? t('providers.reportedError')))
     }
-    const text = chunk.data.choices?.[0]?.delta?.content
-    if (text) yield { text }
-    if (chunk.data.usage) yield { usage: chunk.data.usage }
+    const delta = chunk.data.choices?.[0]?.delta
+    if (delta?.content) yield { text: delta.content }
+    for (const piece of delta?.tool_calls ?? []) {
+      const call = callFor(piece)
+      if (piece.id) call.id = piece.id
+      // Set once: some servers repeat the whole name in every piece.
+      if (piece.function?.name && !call.name) call.name = piece.function.name
+      if (piece.function?.arguments) call.args += piece.function.arguments
+    }
+    if (chunk.data.usage) usage = chunk.data.usage
+  }
+  const asked = calls.filter((c) => c?.name)
+  if (asked.length)
+    yield {
+      toolCalls: asked.map((c) => ({
+        id: c.id || `call_${randomUUID().slice(0, 8)}`,
+        name: c.name,
+        ...parseArgs(c.args)
+      }))
+    }
+  if (usage) yield { usage }
+}
+
+// A tool call's arguments: JSON text, which a model can get wrong. Not valid JSON: the
+// tool isn't run, and the model is told (chat.ts).
+function parseArgs(text: string): Pick<ToolCall, 'input' | 'invalid'> {
+  if (!text.trim()) return { input: {} }
+  try {
+    return { input: JSON.parse(text) }
+  } catch {
+    return { input: null, invalid: 'The arguments were not valid JSON' }
   }
 }
 
@@ -198,7 +282,32 @@ const StreamChunk = z
   .object({
     choices: z
       .array(
-        z.object({ delta: z.object({ content: z.string().nullish() }).loose().nullish() }).loose()
+        z
+          .object({
+            delta: z
+              .object({
+                content: z.string().nullish(),
+                // A malformed tool piece is dropped, not the chunk's text with it.
+                tool_calls: z
+                  .array(
+                    z
+                      .object({
+                        index: z.number().int().min(0).max(1000).optional(),
+                        id: z.string().nullish(),
+                        function: z
+                          .object({ name: z.string().nullish(), arguments: z.string().nullish() })
+                          .loose()
+                          .nullish()
+                      })
+                      .loose()
+                  )
+                  .nullish()
+                  .catch(undefined)
+              })
+              .loose()
+              .nullish()
+          })
+          .loose()
       )
       .nullish(),
     usage: z

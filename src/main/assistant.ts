@@ -14,6 +14,7 @@ import {
 } from '../shared/ipc'
 import { effectiveModels } from '../shared/assistant'
 import { aiError } from './llm/pluginAi'
+import { toolHost } from './pluginTools'
 import { clearMessages } from './db/messages'
 import { getTab } from './db/tabs'
 import { log } from './log'
@@ -229,7 +230,10 @@ const chat = createChat({
   models: cachedModels,
   attachments,
   stream: streamChat,
-  onChunk: (chunk) => liveWindow()?.webContents.send(IPC.assistantChunk, chunk)
+  onChunk: (chunk) => liveWindow()?.webContents.send(IPC.assistantChunk, chunk),
+  // Ollama serves many models that can't use tools, so none are offered there.
+  tools: (provider) => (providerSpec(provider)?.kind === 'ollama' ? [] : toolHost.list()),
+  runTool: (name, input, signal) => toolHost.run(name, input, signal)
 })
 
 onReviewClose(() => {

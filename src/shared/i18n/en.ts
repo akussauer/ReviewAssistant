@@ -545,6 +545,8 @@ export const en = {
     empty:
       'Ask about the rows shown in this tab. The assistant can read them but never changes them.',
     thinking: 'Thinking…',
+    usingTool: 'Using {tool}…',
+    usedTools: 'Used: {names}',
     attachTooltip: 'Attach .txt, .md or .pdf files to the next message',
     rowsChipTooltip:
       'The rows shown in this tab (after filters), with all columns. Remove it to leave them out of the next message.',
@@ -687,6 +689,7 @@ export const en = {
       'This message is too large for the model. Remove the tab chip or some files, or pick a model with a larger context.',
     stopped: 'Stopped',
     emptyReply: 'The reply was empty',
+    tooManyTools: 'Stopped after {count} rounds of tool use',
     noSafeStorage: 'This computer can’t store the key securely, so it was not saved'
   },
   // ra.ai.complete/stream, as plugins see them (spec §15).

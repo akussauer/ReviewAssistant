@@ -89,7 +89,7 @@ export function createPluginAi(deps: PluginAiDeps): PluginAi {
         if ('text' in part) {
           text += part.text
           if (stream && !controller.signal.aborted) deps.onChunk({ requestId, text: part.text })
-        } else usage = part.usage
+        } else if ('usage' in part) usage = part.usage
       }
     } catch (err) {
       if (!controller.signal.aborted) {

@@ -553,6 +553,8 @@ export const es: Messages<En> = {
     empty:
       'Pregunta sobre las filas que se muestran en esta pestaña. El asistente puede leerlas, pero nunca las cambia.',
     thinking: 'Pensando…',
+    usingTool: 'Usando {tool}…',
+    usedTools: 'Usado: {names}',
     attachTooltip: 'Adjuntar archivos .txt, .md o .pdf al próximo mensaje',
     rowsChipTooltip:
       'Las filas mostradas en esta pestaña (tras los filtros), con todas las columnas. Quítalo para no enviarlas con el próximo mensaje.',
@@ -692,6 +694,7 @@ export const es: Messages<En> = {
       'Este mensaje es demasiado grande para el modelo. Quita la etiqueta de la pestaña o algunos archivos, o elige un modelo con más contexto.',
     stopped: 'Detenido',
     emptyReply: 'La respuesta estaba vacía',
+    tooManyTools: 'Detenido tras {count} rondas de uso de herramientas',
     noSafeStorage: 'Este equipo no puede guardar la clave de forma segura, así que no se guardó'
   },
   // ra.ai.complete/stream, as plugins see them (spec §15).

@@ -48,7 +48,8 @@ const ConfigSchema = z.object({
           name: z.string(),
           contextLength: z.number().nullable(),
           priceIn: z.number().nullable(),
-          priceOut: z.number().nullable()
+          priceOut: z.number().nullable(),
+          tools: z.boolean().optional()
         })
       )
     })

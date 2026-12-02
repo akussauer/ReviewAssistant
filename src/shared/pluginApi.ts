@@ -10,6 +10,7 @@ import type {
   PluginProviderInput,
   PluginProviderModel,
   PluginRequestInput,
+  PluginToolInput,
   PluginSaveDialogInput,
   TabType
 } from './ipc'
@@ -205,7 +206,7 @@ export type PluginFs = {
 
 // ---- AI (plan M12c)
 
-export type { AiErrorCode, PluginProviderInput, PluginProviderModel }
+export type { AiErrorCode, PluginProviderInput, PluginProviderModel, PluginToolInput }
 
 export type AiMessage = PluginAiMessage
 export type AiRequest = {
@@ -218,6 +219,18 @@ export type AiRequest = {
 }
 // What the reply cost is added to the plugin's total in Settings > Plugins.
 export type AiResult = PluginAiResult
+
+// What a tool's run gets besides its input: the review's reads only (tools are read-only),
+// and a signal that aborts when the user stops the reply or the call takes too long.
+export type ToolContext = { review: ReviewReader; signal: AbortSignal }
+
+// A tool the assistant may use (spec §15). `inputSchema` is a JSON Schema for the input
+// object the model sends; check the input yourself, since models get it wrong at times.
+// `run` returns text, or anything JSON can hold (sent as JSON); a thrown error's message
+// goes to the model, which can carry on. At most 120 s per call.
+export type PluginTool = PluginToolInput & {
+  run(input: unknown, context: ToolContext): unknown
+}
 
 export type PluginAi = {
   // Asks the model the user chose in Preferences, with their key (which stays with the
@@ -235,6 +248,10 @@ export type PluginAi = {
   // to the plugin, and it's only sent to the address the provider had when it was saved.
   // Its id in the app's settings is "<plugin id>/<provider id>".
   registerProvider(provider: PluginProviderInput): Dispose
+  // Offers the assistant a tool (where the provider supports tools; not with Ollama). It
+  // runs when the model asks for it, and the reply shows that it was used. The model sees
+  // it as "<plugin id>__<name>" (64 characters at most).
+  registerTool(tool: PluginTool): Dispose
 }
 
 export type SettingsSection = {

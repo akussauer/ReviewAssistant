@@ -4,8 +4,11 @@ import {
   type Api,
   type FileInfo,
   parseAiError,
+  TOOL_RESULT_CHARS,
   type PluginAiRequest,
   type PluginProviderInput,
+  type PluginToolInput,
+  type PluginToolOutcome,
   type PluginRequestResult,
   type RunnablePlugin,
   type Settings,
@@ -22,6 +25,7 @@ import {
   type PluginApp,
   type PluginEventName,
   type PluginEvents,
+  type PluginTool,
   type RequestUrlParam,
   type RequestUrlResponse,
   type RowMenuContext,
@@ -30,7 +34,8 @@ import {
 import {
   AcceleratorSchema,
   PluginAiRequestSchema,
-  PluginProviderSchema
+  PluginProviderSchema,
+  PluginToolSchema
 } from '../../../shared/schemas'
 import { matchesHotkey } from '../lib/hotkeys'
 import type { ReviewStore } from '../store/review'
@@ -281,6 +286,46 @@ export function createPluginRuntime(deps: Deps): PluginRuntime {
     deps.api.pluginApi.onAiChunk(({ requestId, text }) => chunkHandlers.get(requestId)?.(text))
   }
 
+  // Plugins' assistant tools (ra.ai.registerTool): main asks for one to run, by plugin and
+  // name; the answer goes back through toolResult. One listener for all plugins.
+  type ToolRunner = (input: unknown, signal: AbortSignal) => Promise<string>
+  const toolRunners = new Map<string, Map<string, ToolRunner>>() // plugin id -> name -> run
+  const toolCalls = new Map<string, { pluginId: string; controller: AbortController }>()
+  let toolsHeard = false
+  const listenForTools = (): void => {
+    if (toolsHeard) return
+    toolsHeard = true
+    // Main only takes so much (it gives the model 100,000 characters): cut before sending,
+    // and if the answer still can't be sent, say so rather than leave main waiting.
+    const answer = (outcome: PluginToolOutcome): void => {
+      const sized: PluginToolOutcome = outcome.ok
+        ? { ...outcome, result: outcome.result.slice(0, TOOL_RESULT_CHARS + 1) }
+        : { ...outcome, error: outcome.error.slice(0, 2000) }
+      deps.api.pluginApi.toolResult(sized).catch(() => {
+        void deps.api.pluginApi
+          .toolResult({
+            callId: outcome.callId,
+            ok: false,
+            error: 'The tool’s answer could not be sent'
+          })
+          .catch(() => {})
+      })
+    }
+    deps.api.pluginApi.onToolCall(({ callId, pluginId, name, input }) => {
+      const run = toolRunners.get(pluginId)?.get(name)
+      if (!run) return answer({ callId, ok: false, error: `The tool "${name}" isn’t available` })
+      const controller = new AbortController()
+      toolCalls.set(callId, { pluginId, controller })
+      run(input, controller.signal)
+        .then((result) => answer({ callId, ok: true, result }))
+        .catch((err: unknown) =>
+          answer({ callId, ok: false, error: err instanceof Error ? err.message : String(err) })
+        )
+        .finally(() => toolCalls.delete(callId))
+    })
+    deps.api.pluginApi.onToolCancel((callId) => toolCalls.get(callId)?.controller.abort())
+  }
+
   const openPanel = (key: string): void => {
     const tab = activeTab()
     if (isOpen() && tab) review.getState().setView(tab.id, { pluginPanel: key })
@@ -365,8 +410,9 @@ export function createPluginRuntime(deps: Deps): PluginRuntime {
       }
     }
 
-    const { onAiChunk, ...calls } = deps.api.pluginApi
-    void onAiChunk // a listener, not a call (listenForChunks)
+    // Listeners aren't calls (listenForChunks, listenForTools).
+    const { onAiChunk, onToolCall, onToolCancel, ...calls } = deps.api.pluginApi
+    void [onAiChunk, onToolCall, onToolCancel]
     const main = plainErrors(calls)
     // The open file's generation, so main refuses a call meant for a file closed since.
     const openGeneration = (): number => {
@@ -401,6 +447,21 @@ export function createPluginRuntime(deps: Deps): PluginRuntime {
       }
     }
     disposers.add(() => asking.forEach((id) => void main.aiCancel(info.id, id).catch(() => {})))
+    // Its tools still running are told to stop (their signal aborts).
+    disposers.add(() => {
+      for (const call of toolCalls.values()) if (call.pluginId === info.id) call.controller.abort()
+    })
+
+    // The plugin's assistant tools; main gets the whole list (without code) after each change.
+    const tools: (PluginToolInput & { key: string })[] = []
+    const sendTools = (): void => {
+      main
+        .setTools(
+          info.id,
+          tools.map(({ key, ...t }) => (void key, t))
+        )
+        .catch(onError)
+    }
 
     // The plugin's AI providers; main gets the whole list after each change.
     const providers: PluginProviderInput[] = []
@@ -570,6 +631,47 @@ export function createPluginRuntime(deps: Deps): PluginRuntime {
         stream: async (request: AiRequest, onText: (text: string) => void) => {
           checkFn('onText', onText)
           return ask(request, onText)
+        },
+        registerTool(tool) {
+          const { run, ...described } = tool ?? ({} as PluginTool)
+          checkFn('A tool’s run', run)
+          const parsed = PluginToolSchema.safeParse(described)
+          if (!parsed.success)
+            throw new TypeError(`A tool is not valid: ${parsed.error.issues[0].message}`)
+          const entry = parsed.data
+          const key = `${info.id}__${entry.name}`
+          if (key.length > 64)
+            throw new TypeError(
+              `A tool’s name is too long together with the plugin’s id ("${key}": 64 characters at most)`
+            )
+          if (!live) return noop
+          if (tools.some((t) => t.name === entry.name))
+            throw new Error(`Tool "${entry.name}" is already registered`)
+          listenForTools()
+          // Read only by contract: the tool gets the review's reads and a stop signal.
+          const context = Object.freeze({ review: app.review })
+          const runner: ToolRunner = async (input, signal) => {
+            if (!live) throw new Error('The plugin was turned off')
+            const result: unknown = await run(input, { ...context, signal })
+            if (typeof result === 'string') return result
+            if (result === undefined) return ''
+            return JSON.stringify(result) ?? ''
+          }
+          const mine = toolRunners.get(info.id) ?? new Map<string, ToolRunner>()
+          toolRunners.set(info.id, mine.set(entry.name, runner))
+          tools.push({ ...entry, key })
+          sendTools()
+          return track(() => {
+            // Only its own: a newer copy of the plugin may have registered the same name.
+            if (mine.get(entry.name) === runner) mine.delete(entry.name)
+            tools.splice(
+              tools.findIndex((t) => t.key === key),
+              1
+            )
+            if (live) sendTools()
+            // As for providers: a plugin unloaded while still served must say so itself.
+            else if (!tools.length) main.setTools(info.id, []).catch(() => {})
+          })
         },
         registerProvider(provider) {
           const parsed = PluginProviderSchema.safeParse(provider)

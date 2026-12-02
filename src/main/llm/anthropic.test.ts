@@ -299,3 +299,61 @@ describe('Anthropic', () => {
     expect(parts.at(-1)).toEqual({ text: '\n\n*(Claude declined to continue.)*' })
   })
 })
+
+describe('Anthropic and plugin tools (spec §15)', () => {
+  const tools = [{ name: 'sum__s', description: 'Summarise', inputSchema: { type: 'object' } }]
+  const ask = (f: FakeFetch): Promise<StreamPart[]> =>
+    collect(
+      streamAnthropic(
+        conn,
+        'claude-haiku-5-5',
+        [{ role: 'user', content: 'Hi' }],
+        new AbortController().signal,
+        f,
+        tools
+      )
+    )
+
+  it('keeps the status of a refused request, so the chat can ask again without tools', async () => {
+    const refused = fakeFetch(() =>
+      json(
+        { type: 'error', error: { type: 'invalid_request_error', message: 'tools.0: bad schema' } },
+        400
+      )
+    )
+    await expect(ask(refused)).rejects.toMatchObject({ status: 400 })
+    expect(sentBody(refused).tools).toEqual([
+      { name: 'sum__s', description: 'Summarise', input_schema: { type: 'object' } }
+    ])
+  })
+
+  it('passes the calls on, refusing one cut off at the length limit', async () => {
+    const events = reply('claude-haiku-5-5', 'max_tokens')
+    events.splice(
+      4,
+      0,
+      {
+        type: 'content_block_start',
+        index: 1,
+        content_block: { type: 'tool_use', id: 't1', name: 'sum__s', input: {} }
+      },
+      {
+        type: 'content_block_delta',
+        index: 1,
+        delta: { type: 'input_json_delta', partial_json: '{"row_ids":[1]}' }
+      },
+      { type: 'content_block_stop', index: 1 }
+    )
+    const parts = await ask(fakeFetch(() => sse(events)))
+    expect(parts.find((p) => 'toolCalls' in p)).toEqual({
+      toolCalls: [
+        {
+          id: 't1',
+          name: 'sum__s',
+          input: { row_ids: [1] },
+          invalid: 'The call was cut off at the reply’s length limit'
+        }
+      ]
+    })
+  })
+})

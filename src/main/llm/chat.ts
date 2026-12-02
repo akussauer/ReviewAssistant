@@ -11,13 +11,14 @@ import {
   type RowsContext,
   type Usage
 } from '../../shared/assistant'
-import type {
-  AssistantChunk,
-  AssistantSettings,
-  ModelInfo,
-  Provider,
-  SendInput,
-  SendResult
+import {
+  TOOL_CONTEXT_PREFIX,
+  type AssistantChunk,
+  type AssistantSettings,
+  type ModelInfo,
+  type Provider,
+  type SendInput,
+  type SendResult
 } from '../../shared/ipc'
 import { listColumns } from '../db/columns'
 import { addMessage, listMessages } from '../db/messages'
@@ -25,7 +26,7 @@ import { listRows } from '../db/rows'
 import { getTab } from '../db/tabs'
 import type { DB } from '../db/types'
 import type { AttachmentStore } from './attachments'
-import type { streamChat } from './providers'
+import type { ChatMessageIn, ChatTool, streamChat, ToolCall } from './providers'
 import { t } from '../i18n'
 
 // Sending a chat message (spec §10): builds the prompt from the tab's rows, the attached
@@ -41,9 +42,84 @@ export type ChatDeps = {
   attachments: AttachmentStore
   stream: typeof streamChat
   onChunk(chunk: AssistantChunk): void
+  // Plugins' tools offered to the model with this provider ([] = none), and running one.
+  // Tools are read-only (spec §15): their results only go to the model.
+  tools(provider: Provider): (ChatTool & { title: string })[]
+  runTool(name: string, input: unknown, signal: AbortSignal): Promise<string>
 }
 
 const reasonOf = (err: unknown): string => (err instanceof Error ? err.message : String(err))
+
+// One answer may take several requests when the model uses tools, each with several
+// calls; past these limits the extra calls are answered with an error, not run (a model
+// steered by a document's text can't run up costs through tools).
+export const MAX_TOOL_ROUNDS = 8
+export const MAX_CALLS_PER_ROUND = 10
+export const MAX_CALLS_PER_ANSWER = 20
+
+// A provider that can't take tools refuses a request that has them: 400 or 422, or
+// OpenRouter's 404 "No endpoints found that support tool use".
+const refusesTools = (err: unknown): boolean => {
+  const status = (err as { status?: unknown })?.status
+  return status === 400 || status === 422 || (status === 404 && /tool/i.test(reasonOf(err)))
+}
+
+// What a message costs in tokens, roughly, tool calls included.
+const messageTokens = (m: ChatMessageIn): number =>
+  estimateTokens(m.content) + ('toolCalls' in m ? estimateTokens(JSON.stringify(m.toolCalls)) : 0)
+
+// The cost of an answer over all its requests. A request without reported usage (stopped,
+// or the provider doesn't say) is estimated from sizes, as before tools existed.
+class CostTotal {
+  private cost = 0
+  private known = true
+  private estimated = false
+  private tokensIn = 0
+  private tokensOut = 0
+  private reported = true
+  private requests = 0
+  constructor(private readonly model: ModelInfo | undefined) {}
+
+  // `extra`: tokens sent besides the messages (the tools' descriptions); `calls`: the tool
+  // calls the reply made, which are output too.
+  add(
+    usage: Usage | null,
+    sent: ChatMessageIn[],
+    replyText: string,
+    extra = 0,
+    calls: ToolCall[] = []
+  ): void {
+    if (!usage && !replyText && !calls.length) return // failed before anything came back
+    this.requests++
+    const u = usage ?? {
+      prompt_tokens: sent.reduce((n, m) => n + messageTokens(m), extra),
+      completion_tokens:
+        estimateTokens(replyText) + (calls.length ? estimateTokens(JSON.stringify(calls)) : 0)
+    }
+    const c = replyCost(u, this.model)
+    if (c.cost === null) this.known = false
+    else this.cost += c.cost
+    this.estimated ||= c.estimated
+    this.tokensIn += u.prompt_tokens ?? 0
+    this.tokensOut += u.completion_tokens ?? 0
+    this.reported &&= usage?.prompt_tokens !== undefined
+  }
+
+  result(): {
+    cost: number | null
+    estimated: boolean
+    tokensIn: number | null
+    tokensOut: number | null
+  } {
+    const reported = this.reported && this.requests > 0
+    return {
+      cost: this.requests && this.known ? this.cost : null,
+      estimated: this.estimated,
+      tokensIn: reported ? this.tokensIn : null,
+      tokensOut: reported ? this.tokensOut : null
+    }
+  }
+}
 
 export function createChat(deps: ChatDeps): {
   send(input: SendInput): Promise<SendResult>
@@ -79,7 +155,14 @@ export function createChat(deps: ChatDeps): {
     const model = deps.models().find((m) => m.id === input.model)
     const history = mergeTurns(listMessages(db, tab.id))
     const limit = contextLimit(model, settings.fallbackContext)
-    const plan = planRequest(history, estimateTokens(content), limit)
+    // Plugins' tools (spec §15): offered where the provider and model can take them; their
+    // descriptions take room in the request too.
+    let tools = model?.tools === false ? [] : deps.tools(settings.provider)
+    const toolTokens = (): number =>
+      tools.length
+        ? estimateTokens(JSON.stringify(tools.map(({ title, ...x }) => (void title, x))))
+        : 0
+    const plan = planRequest(history, estimateTokens(content) + toolTokens(), limit)
     if (!plan.fits) {
       throw new Error(t('assistantMain.tooLarge'))
     }
@@ -95,7 +178,7 @@ export function createChat(deps: ChatDeps): {
       baseUrl: settings.baseUrl,
       key: deps.key(settings.provider)
     }
-    const messages = [
+    let convo: ChatMessageIn[] = [
       { role: 'system' as const, content: SYSTEM_PROMPT },
       ...plan.kept,
       { role: 'user' as const, content }
@@ -103,21 +186,91 @@ export function createChat(deps: ChatDeps): {
     const controller = new AbortController()
     running.set(tab.id, controller)
     const clearsAtStart = clears.get(tab.id) ?? 0
+    const chunk = (text: string, tool?: string): void =>
+      deps.onChunk({ tabId: tab.id, generation: input.generation, text, ...(tool ? { tool } : {}) })
+    // The model may ask for tools; they run, their results go back, and it answers again.
+    const byName = new Map(tools.map((x) => [x.name, x]))
+    let callsLeft = MAX_CALLS_PER_ANSWER
+    const used = new Set<string>() // titles, saved with the reply
     let text = ''
-    let usage: Usage | null = null
+    const costs = new CostTotal(model)
     let error: string | undefined
     try {
-      for await (const part of deps.stream(conn, input.model, messages, controller.signal)) {
-        if ('text' in part) {
-          text += part.text
-          deps.onChunk({ tabId: tab.id, generation: input.generation, text: part.text })
-        } else usage = part.usage
+      for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
+        let roundText = ''
+        let usage: Usage | null = null
+        let calls: ToolCall[] = []
+        try {
+          for await (const part of deps.stream(
+            conn,
+            input.model,
+            convo,
+            controller.signal,
+            undefined,
+            tools
+          )) {
+            if ('text' in part) {
+              roundText += part.text
+              chunk(part.text)
+            } else if ('usage' in part) usage = part.usage
+            else calls = part.toolCalls
+          }
+        } catch (err) {
+          // A provider that doesn't take tools refuses the request: ask again without them.
+          if (round === 0 && tools.length && !roundText && refusesTools(err)) {
+            tools = []
+            round--
+            continue
+          }
+          throw err
+        } finally {
+          text += roundText
+          costs.add(usage, convo, roundText, toolTokens(), calls)
+        }
+        if (!calls.length || controller.signal.aborted) break
+        if (round === MAX_TOOL_ROUNDS - 1) {
+          error = t('assistantMain.tooManyTools', { count: MAX_TOOL_ROUNDS })
+          break
+        }
+        convo = [...convo, { role: 'assistant', content: roundText, toolCalls: calls }]
+        for (const [i, call] of calls.entries()) {
+          // Every call gets an answer (providers require one), but not every call runs.
+          let result: string
+          let isError = true
+          if (controller.signal.aborted) result = 'Error: Stopped by the user'
+          else if (i >= MAX_CALLS_PER_ROUND || callsLeft <= 0)
+            result = 'Error: Too many tool calls; answer with what you have'
+          else if (call.invalid) result = `Error: ${call.invalid}`
+          else {
+            callsLeft--
+            const title = byName.get(call.name)?.title ?? call.name
+            used.add(title)
+            chunk('', title)
+            try {
+              result = await deps.runTool(call.name, call.input, controller.signal)
+              isError = false
+            } catch (err) {
+              result = `Error: ${reasonOf(err)}` // the model is told, and can carry on
+            }
+          }
+          // A result too large for what's left of the model's context is cut to fit.
+          const room = limit - convo.reduce((n, m) => n + messageTokens(m), toolTokens()) - 200
+          if (estimateTokens(result) > room)
+            result = `${result.slice(0, Math.max(0, room) * 4)}\n[…cut short to fit the model’s context]`
+          convo.push({ role: 'tool', toolCallId: call.id, content: result, isError })
+        }
+        if (controller.signal.aborted) break
+        if (roundText) {
+          text += '\n\n'
+          chunk('\n\n')
+        }
       }
     } catch (err) {
       if (!controller.signal.aborted) error = reasonOf(err)
     } finally {
       running.delete(tab.id)
     }
+    text = text.trimEnd()
 
     const base = { user, droppedMessages: plan.dropped }
     // The file was closed or switched while replying: don't write into another file.
@@ -132,19 +285,16 @@ export function createChat(deps: ChatDeps): {
         error: error ?? (controller.signal.aborted ? undefined : t('assistantMain.emptyReply'))
       }
 
-    // Without reported usage (stopped, or the provider doesn't say), estimate from sizes.
-    const cost = replyCost(
-      usage ?? { prompt_tokens: plan.tokens, completion_tokens: estimateTokens(text) },
-      model
-    )
+    const total = costs.result()
     const reply = addMessage(db, tab.id, {
       role: 'assistant',
       content: controller.signal.aborted ? `${text}\n\n*(stopped)*` : text,
+      context: [...used].map((title) => TOOL_CONTEXT_PREFIX + title),
       model: input.model,
-      tokensIn: usage?.prompt_tokens ?? null,
-      tokensOut: usage?.completion_tokens ?? null,
-      cost: cost.cost,
-      costEstimated: cost.estimated
+      tokensIn: total.tokensIn,
+      tokensOut: total.tokensOut,
+      cost: total.cost,
+      costEstimated: total.estimated
     })
     return { ...base, reply, error }
   }

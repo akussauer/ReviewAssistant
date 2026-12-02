@@ -554,6 +554,8 @@ export const de: Messages<En> = {
     empty:
       'Fragen Sie zu den Zeilen in diesem Tab. Der Assistent kann sie lesen, ändert sie aber nie.',
     thinking: 'Denkt nach…',
+    usingTool: 'Verwendet {tool}…',
+    usedTools: 'Verwendet: {names}',
     attachTooltip: '.txt-, .md- oder .pdf-Dateien an die nächste Nachricht anhängen',
     rowsChipTooltip:
       'Die in diesem Tab angezeigten Zeilen (nach Filtern), mit allen Spalten. Entfernen Sie dies, um sie bei der nächsten Nachricht wegzulassen.',
@@ -693,6 +695,7 @@ export const de: Messages<En> = {
       'Diese Nachricht ist zu groß für das Modell. Entfernen Sie den Tab-Chip oder einige Dateien oder wählen Sie ein Modell mit größerem Kontext.',
     stopped: 'Gestoppt',
     emptyReply: 'Die Antwort war leer',
+    tooManyTools: 'Nach {count} Runden mit Werkzeugen angehalten',
     noSafeStorage:
       'Dieser Computer kann den Schlüssel nicht sicher speichern, daher wurde er nicht gespeichert'
   },

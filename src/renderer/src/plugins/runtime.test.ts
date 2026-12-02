@@ -106,6 +106,10 @@ function setup(open: FileInfo | null = FILE): Setup {
       return { text: 'ok', model: 'a', tokensIn: 1, tokensOut: 1, cost: null, costEstimated: false }
     }),
     aiCancel: vi.fn(async () => {}),
+    setTools: vi.fn(async () => {}),
+    toolResult: vi.fn(async () => {}),
+    onToolCall: vi.fn(() => () => {}),
+    onToolCancel: vi.fn(() => () => {}),
     onAiChunk: vi.fn((cb: (c: { requestId: string; text: string }) => void) => {
       aiChunk = cb
       return () => {}
@@ -581,5 +585,100 @@ describe('the plugin runtime', () => {
     dispose()
     late()
     expect(pieces).toEqual([])
+  })
+
+  it('offers tools to main, runs them when asked, and answers', async () => {
+    const { runtime, main } = setup()
+    await tick()
+    const { app, dispose } = runtime.createApp(info('sum'), BASE, () => {})
+    const seen: unknown[] = []
+    app.ai.registerTool({
+      name: 'summarize',
+      title: 'Abstract summary',
+      description: 'Summarises abstracts',
+      inputSchema: { type: 'object' },
+      run: (input, ctx) => {
+        seen.push(input, ctx.review.getRows().length, typeof (ctx.review as never)['setCell'])
+        return { rows: 2 }
+      }
+    })
+    expect(main.setTools).toHaveBeenLastCalledWith('sum', [
+      {
+        name: 'summarize',
+        title: 'Abstract summary',
+        description: 'Summarises abstracts',
+        inputSchema: { type: 'object' }
+      }
+    ])
+    const call = main.onToolCall.mock.calls[0][0] as (c: object) => void
+    call({ callId: 'k1', pluginId: 'sum', name: 'summarize', input: { ids: [1] } })
+    await vi.waitFor(() =>
+      expect(main.toolResult).toHaveBeenCalledWith({ callId: 'k1', ok: true, result: '{"rows":2}' })
+    )
+    expect(seen).toEqual([{ ids: [1] }, 2, 'undefined']) // the review's reads only
+    call({ callId: 'k2', pluginId: 'sum', name: 'other', input: {} })
+    await vi.waitFor(() =>
+      expect(main.toolResult).toHaveBeenLastCalledWith({
+        callId: 'k2',
+        ok: false,
+        error: 'The tool "other" isn’t available'
+      })
+    )
+    expect(() =>
+      app.ai.registerTool({
+        name: 'bad name',
+        description: 'x',
+        inputSchema: { type: 'object' },
+        run: () => 'ok'
+      })
+    ).toThrow('letters, digits')
+    expect(() =>
+      app.ai.registerTool({
+        name: 'y',
+        description: 'x',
+        inputSchema: { type: 'string' },
+        run: () => 'ok'
+      })
+    ).toThrow('type: "object"')
+    dispose()
+    expect(main.setTools).toHaveBeenLastCalledWith('sum', [])
+  })
+
+  it('stops a running tool on cancel or when the plugin is turned off, and cuts big answers', async () => {
+    const { runtime, main } = setup()
+    const { app, dispose } = runtime.createApp(info('sum'), BASE, () => {})
+    const signals: AbortSignal[] = []
+    app.ai.registerTool({
+      name: 'slow',
+      description: 'Waits',
+      inputSchema: { type: 'object' },
+      run: (_input, { signal }) => {
+        signals.push(signal)
+        return new Promise(() => {})
+      }
+    })
+    app.ai.registerTool({
+      name: 'big',
+      description: 'Talks a lot',
+      inputSchema: { type: 'object' },
+      run: () => 'x'.repeat(300_000)
+    })
+    const call = main.onToolCall.mock.calls[0][0] as (c: object) => void
+    const cancel = main.onToolCancel.mock.calls[0][0] as (id: string) => void
+    call({ callId: 'k1', pluginId: 'sum', name: 'slow', input: {} })
+    call({ callId: 'k2', pluginId: 'sum', name: 'slow', input: {} })
+    call({ callId: 'k3', pluginId: 'sum', name: 'big', input: {} })
+    await vi.waitFor(() => expect(signals).toHaveLength(2))
+    cancel('k1')
+    expect(signals.map((s) => s.aborted)).toEqual([true, false])
+    dispose()
+    expect(signals[1].aborted).toBe(true)
+    await vi.waitFor(() =>
+      expect(main.toolResult).toHaveBeenCalledWith({
+        callId: 'k3',
+        ok: true,
+        result: expect.stringMatching(/^x{100001}$/)
+      })
+    )
   })
 })

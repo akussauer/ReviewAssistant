@@ -31,6 +31,8 @@ import {
   PluginSetProvidersSchema,
   PluginAiCancelSchema,
   PluginAiCompleteSchema,
+  PluginSetToolsSchema,
+  PluginToolOutcomeSchema,
   PluginIdSchema,
   ProviderSchema,
   RowCreateSchema,
@@ -138,7 +140,9 @@ import {
   savePluginData,
   setProviders,
   pluginAiCancel,
-  pluginAiComplete
+  pluginAiComplete,
+  setTools,
+  toolResult
 } from '../pluginApi'
 import {
   assistantStatus,
@@ -261,6 +265,8 @@ export function registerIpc({ dev }: { dev: boolean }): void {
   handle(IPC.pluginAiCancel, PluginAiCancelSchema, ({ id, requestId }) =>
     pluginAiCancel(id, requestId)
   )
+  handle(IPC.pluginSetTools, PluginSetToolsSchema, ({ id, tools }) => setTools(id, tools))
+  handle(IPC.pluginToolResult, PluginToolOutcomeSchema, toolResult)
   handle(IPC.pluginSetProviders, PluginSetProvidersSchema, ({ id, providers }) =>
     setProviders(id, providers)
   )

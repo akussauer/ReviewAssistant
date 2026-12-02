@@ -6,6 +6,7 @@ import {
   type AssistantChunk,
   type AssistantStatus,
   type PluginAiChunk,
+  type PluginToolCall,
   type ProviderInfo,
   type ClaudeDesktopStatus,
   type FileInfo,
@@ -157,7 +158,19 @@ const api: Api = {
       const listener = (_e: IpcRendererEvent, chunk: PluginAiChunk): void => cb(chunk)
       ipcRenderer.on(IPC.pluginAiChunk, listener)
       return () => ipcRenderer.removeListener(IPC.pluginAiChunk, listener)
-    }
+    },
+    setTools: (id, tools) => invoke(IPC.pluginSetTools, { id, tools }),
+    onToolCall: (cb) => {
+      const listener = (_e: IpcRendererEvent, call: PluginToolCall): void => cb(call)
+      ipcRenderer.on(IPC.pluginToolCall, listener)
+      return () => ipcRenderer.removeListener(IPC.pluginToolCall, listener)
+    },
+    onToolCancel: (cb) => {
+      const listener = (_e: IpcRendererEvent, callId: string): void => cb(callId)
+      ipcRenderer.on(IPC.pluginToolCancel, listener)
+      return () => ipcRenderer.removeListener(IPC.pluginToolCancel, listener)
+    },
+    toolResult: (outcome) => invoke(IPC.pluginToolResult, outcome)
   },
   columns: {
     create: (input) => invoke(IPC.columnsCreate, input),

@@ -16,6 +16,8 @@ import type {
   PluginOpenDialogInput,
   PluginProviderInput,
   PluginRequestInput,
+  PluginToolInput,
+  PluginToolOutcome,
   PluginRequestResult,
   PluginSaveDialogInput
 } from '../shared/ipc'
@@ -28,6 +30,7 @@ import { aiTarget } from './assistant'
 import { addToUsage, createPluginAi } from './llm/pluginAi'
 import { streamChat } from './llm/providers'
 import { clearPluginProviders, setPluginProviders } from './llm/registry'
+import { toolHost } from './pluginTools'
 import { onPluginsStopped, pluginsRoot, runningFolder, runningName } from './pluginHost'
 import { config, currentFile, getDb, liveWindow } from './review'
 
@@ -94,6 +97,7 @@ onPluginsStopped((ids) =>
   ids.forEach((id) => {
     setPluginProviders({ id, name: id }, [])
     ai.stopPlugin(id)
+    toolHost.dropPlugin(id)
   })
 )
 
@@ -101,7 +105,18 @@ onPluginsStopped((ids) =>
 export function pluginsPageLoading(): void {
   clearPluginProviders()
   ai.stopAll()
+  toolHost.clear()
 }
+
+// ---- ra.ai.registerTool: the assistant runs them (pluginTools.ts, llm/tools.ts)
+
+export function setTools(id: string, tools: PluginToolInput[]): void {
+  const name = runningName(id)
+  if (!name) throw new Error(`Plugin "${id}" is not running`)
+  toolHost.setPluginTools({ id, name }, tools)
+}
+
+export const toolResult = (outcome: PluginToolOutcome): void => toolHost.result(outcome)
 
 // ---- ra.storage: <userData>/Plugins/<folder>/data.json
 

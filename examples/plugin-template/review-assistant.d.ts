@@ -83,6 +83,8 @@ declare module "shared/ipc" {
         readonly pluginSetProviders: "plugin-api:set-providers";
         readonly pluginAiComplete: "plugin-api:ai-complete";
         readonly pluginAiCancel: "plugin-api:ai-cancel";
+        readonly pluginSetTools: "plugin-api:set-tools";
+        readonly pluginToolResult: "plugin-api:tool-result";
         readonly assistantStatus: "assistant:status";
         readonly assistantProviders: "assistant:providers";
         readonly assistantRecheck: "assistant:recheck";
@@ -123,6 +125,8 @@ declare module "shared/ipc" {
         readonly assistantStatusChanged: "assistant:status-changed";
         readonly assistantProvidersChanged: "assistant:providers-changed";
         readonly pluginAiChunk: "plugin-api:ai-chunk";
+        readonly pluginToolCall: "plugin-api:tool-call";
+        readonly pluginToolCancel: "plugin-api:tool-cancel";
         readonly pluginsAiUsageChanged: "plugins:ai-usage-changed";
         readonly assistantChunk: "assistant:chunk";
         readonly claudeDesktopStatusChanged: "claude-desktop:status-changed";
@@ -356,6 +360,7 @@ declare module "shared/ipc" {
         contextLength: number | null;
         priceIn: number | null;
         priceOut: number | null;
+        tools?: boolean;
     };
     export type AssistantStatus = {
         state: 'none' | 'checking' | 'ok' | 'failed';
@@ -406,7 +411,9 @@ declare module "shared/ipc" {
         tabId: number;
         generation: number;
         text: string;
+        tool?: string;
     };
+    export const TOOL_CONTEXT_PREFIX = "tool:";
     export type ClaudeDesktopStatus = {
         state: 'off' | 'listening' | 'failed';
         reason?: string;
@@ -578,6 +585,28 @@ declare module "shared/ipc" {
         code: AiErrorCode | null;
         message: string;
     };
+    export type PluginToolInput = {
+        name: string;
+        title?: string;
+        description: string;
+        inputSchema: Record<string, unknown>;
+    };
+    export const TOOL_RESULT_CHARS = 100000;
+    export type PluginToolCall = {
+        callId: string;
+        pluginId: string;
+        name: string;
+        input: unknown;
+    };
+    export type PluginToolOutcome = {
+        callId: string;
+    } & ({
+        ok: true;
+        result: string;
+    } | {
+        ok: false;
+        error: string;
+    });
     export type PluginProviderModel = {
         id: string;
         name?: string;
@@ -724,6 +753,10 @@ declare module "shared/ipc" {
             aiComplete(id: string, requestId: string, request: PluginAiRequest, stream: boolean): Promise<PluginAiResult>;
             aiCancel(id: string, requestId: string): Promise<void>;
             onAiChunk(cb: (chunk: PluginAiChunk) => void): Unsubscribe;
+            setTools(id: string, tools: PluginToolInput[]): Promise<void>;
+            onToolCall(cb: (call: PluginToolCall) => void): Unsubscribe;
+            onToolCancel(cb: (callId: string) => void): Unsubscribe;
+            toolResult(outcome: PluginToolOutcome): Promise<void>;
         };
         claudeDesktop: {
             status(): Promise<ClaudeDesktopStatus>;
@@ -736,7 +769,7 @@ declare module "shared/ipc" {
     };
 }
 declare module "shared/pluginApi" {
-    import type { AiErrorCode, CellValue, ColumnType, ListStyle, PluginFsEntry, PluginAiMessage, PluginAiResult, PluginOpenDialogInput, PluginProviderInput, PluginProviderModel, PluginRequestInput, PluginSaveDialogInput, TabType } from "shared/ipc";
+    import type { AiErrorCode, CellValue, ColumnType, ListStyle, PluginFsEntry, PluginAiMessage, PluginAiResult, PluginOpenDialogInput, PluginProviderInput, PluginProviderModel, PluginRequestInput, PluginToolInput, PluginSaveDialogInput, TabType } from "shared/ipc";
     export type Dispose = () => void;
     export type PluginColumn = {
         readonly id: number;
@@ -887,7 +920,7 @@ declare module "shared/pluginApi" {
         exists(path: string): Promise<boolean>;
         mkdir(path: string): Promise<void>;
     };
-    export type { AiErrorCode, PluginProviderInput, PluginProviderModel };
+    export type { AiErrorCode, PluginProviderInput, PluginProviderModel, PluginToolInput };
     export type AiMessage = PluginAiMessage;
     export type AiRequest = {
         messages?: AiMessage[];
@@ -897,10 +930,18 @@ declare module "shared/pluginApi" {
         signal?: AbortSignal;
     };
     export type AiResult = PluginAiResult;
+    export type ToolContext = {
+        review: ReviewReader;
+        signal: AbortSignal;
+    };
+    export type PluginTool = PluginToolInput & {
+        run(input: unknown, context: ToolContext): unknown;
+    };
     export type PluginAi = {
         complete(request: AiRequest): Promise<AiResult>;
         stream(request: AiRequest, onText: (text: string) => void): Promise<AiResult>;
         registerProvider(provider: PluginProviderInput): Dispose;
+        registerTool(tool: PluginTool): Dispose;
     };
     export type SettingsSection = {
         render(el: HTMLElement): void | (() => void);

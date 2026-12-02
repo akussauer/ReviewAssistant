@@ -9,6 +9,7 @@ import {
   type Fetch,
   type StreamPart
 } from './providers'
+import { anthropicTurns } from './anthropic'
 import { providerSpec, setPluginProviders, withDeclaredModels } from './registry'
 
 const json = (body: unknown, status = 200): Response =>
@@ -209,5 +210,174 @@ describe('a plugin’s provider (spec §15)', () => {
   it('is unavailable while its plugin is off', async () => {
     await expect(checkConnection(conn, fakeFetch(json({})))).rejects.toThrow('isn’t available')
     expect(needsKey('ds/deepseek')).toBe(true)
+  })
+})
+
+describe('tool calls (spec §15)', () => {
+  const tools = [
+    { name: 'sum__summarize', description: 'Summarise', inputSchema: { type: 'object' } }
+  ]
+  const event = (o: unknown): string => `data: ${JSON.stringify(o)}\n\n`
+
+  it('offers tools in the OpenAI format and reads back calls that arrive in pieces', async () => {
+    const f = fakeFetch(
+      stream([
+        event({ choices: [{ delta: { content: 'Checking.' } }] }),
+        event({
+          choices: [
+            {
+              delta: {
+                tool_calls: [
+                  { index: 0, id: 'c1', function: { name: 'sum__summarize', arguments: '{"ro' } }
+                ]
+              }
+            }
+          ]
+        }),
+        event({
+          choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: 'ws":[1]}' } }] } }]
+        }),
+        event({ choices: [], usage: { prompt_tokens: 5, completion_tokens: 3 } }),
+        'data: [DONE]\n\n'
+      ])
+    )
+    const conversation = [
+      { role: 'user' as const, content: 'Hi' },
+      {
+        role: 'assistant' as const,
+        content: '',
+        toolCalls: [{ id: 'c0', name: 'sum__summarize', input: {} }]
+      },
+      { role: 'tool' as const, toolCallId: 'c0', content: 'result' }
+    ]
+    const parts: StreamPart[] = []
+    for await (const p of streamChat(
+      openrouter,
+      'm',
+      conversation,
+      new AbortController().signal,
+      f,
+      tools
+    ))
+      parts.push(p)
+    expect(parts).toEqual([
+      { text: 'Checking.' },
+      { toolCalls: [{ id: 'c1', name: 'sum__summarize', input: { rows: [1] } }] },
+      { usage: { prompt_tokens: 5, completion_tokens: 3 } }
+    ])
+    const body = JSON.parse((f.mock.calls[0][1] as RequestInit).body as string)
+    expect(body.tools[0]).toEqual({
+      type: 'function',
+      function: { name: 'sum__summarize', description: 'Summarise', parameters: { type: 'object' } }
+    })
+    expect(body.messages.slice(1)).toEqual([
+      {
+        role: 'assistant',
+        content: null,
+        tool_calls: [
+          { id: 'c0', type: 'function', function: { name: 'sum__summarize', arguments: '{}' } }
+        ]
+      },
+      { role: 'tool', tool_call_id: 'c0', content: 'result' }
+    ])
+  })
+
+  it('puts tool use in Anthropic’s form: calls as blocks, results in one user turn', () => {
+    expect(
+      anthropicTurns([
+        { role: 'system', content: 'Be brief' },
+        { role: 'user', content: 'Hi' },
+        {
+          role: 'assistant',
+          content: 'Looking.',
+          toolCalls: [
+            { id: 't1', name: 'a', input: {} },
+            { id: 't2', name: 'b', input: { x: 1 } }
+          ]
+        },
+        { role: 'tool', toolCallId: 't1', content: 'one' },
+        { role: 'tool', toolCallId: 't2', content: 'two' }
+      ])
+    ).toEqual([
+      { role: 'user', content: 'Hi' },
+      {
+        role: 'assistant',
+        content: [
+          { type: 'text', text: 'Looking.' },
+          { type: 'tool_use', id: 't1', name: 'a', input: {} },
+          { type: 'tool_use', id: 't2', name: 'b', input: { x: 1 } }
+        ]
+      },
+      {
+        role: 'user',
+        content: [
+          { type: 'tool_result', tool_use_id: 't1', content: 'one' },
+          { type: 'tool_result', tool_use_id: 't2', content: 'two' }
+        ]
+      }
+    ])
+  })
+
+  it('copes with servers that leave out the index, repeat the name, or send bad JSON', async () => {
+    const f = fakeFetch(
+      stream([
+        event({
+          choices: [
+            {
+              delta: { tool_calls: [{ id: 'a', function: { name: 'x__one', arguments: '{"n":' } }] }
+            }
+          ]
+        }),
+        event({
+          choices: [{ delta: { tool_calls: [{ function: { name: 'x__one', arguments: '1}' } }] } }]
+        }),
+        event({
+          choices: [
+            {
+              delta: { tool_calls: [{ id: 'b', function: { name: 'x__two', arguments: '{oops' } }] }
+            }
+          ]
+        }),
+        // A malformed tool piece is dropped, not the text that came with it.
+        event({ choices: [{ delta: { content: 'Done.', tool_calls: 'nonsense' } }] }),
+        'data: [DONE]\n\n'
+      ])
+    )
+    const parts: StreamPart[] = []
+    for await (const p of streamChat(
+      openrouter,
+      'm',
+      [{ role: 'user', content: 'Hi' }],
+      new AbortController().signal,
+      f,
+      tools
+    ))
+      parts.push(p)
+    expect(parts).toEqual([
+      { text: 'Done.' },
+      {
+        toolCalls: [
+          { id: 'a', name: 'x__one', input: { n: 1 } },
+          { id: 'b', name: 'x__two', input: null, invalid: 'The arguments were not valid JSON' }
+        ]
+      }
+    ])
+  })
+
+  it('learns from OpenRouter’s list which models can use tools', async () => {
+    const f = fakeFetch(
+      json({
+        data: [
+          { id: 'a', supported_parameters: ['tools', 'temperature'] },
+          { id: 'b', supported_parameters: ['temperature'] },
+          { id: 'c' }
+        ]
+      })
+    )
+    expect((await fetchModels(openrouter, f)).map((m) => [m.id, m.tools])).toEqual([
+      ['a', true],
+      ['b', false],
+      ['c', undefined]
+    ])
   })
 })
