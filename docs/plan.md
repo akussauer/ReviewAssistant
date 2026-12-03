@@ -625,7 +625,7 @@ A Preferences setting that lets the AI change the review, off by default. Reques
 - [X] M10d Languages (UI translation de/fr/es, multi-language spellcheck, bundled dictionaries)
 - [X] M10e List column types (List: bullets/numbered; Checklist)
 - [X] M12a Plugin runtime and read API (spike first)
-- [ ] M12c AI for plugins (providers, ai.complete, tools)
+- [X] M12c AI for plugins (providers, ai.complete, tools)
 - [ ] M12d Plugin formats, developer kit and docs
 - [ ] M12b Custom column types (plugin)
 - [ ] M12e Plugin `node.js` half (unscheduled)
