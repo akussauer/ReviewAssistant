@@ -40,6 +40,12 @@ describe('mergeWithDefaults, community plugins', () => {
     expect(mergeWithDefaults({}).pluginAiCosts).toEqual({}) // a config from before
   })
 
+  it('offers no plugin tools to Claude Desktop unless switched on', () => {
+    expect(mergeWithDefaults({}).pluginDesktopTools).toEqual([]) // a config from before
+    expect(mergeWithDefaults({ pluginDesktopTools: ['wc'] }).pluginDesktopTools).toEqual(['wc'])
+    expect(mergeWithDefaults({ pluginDesktopTools: 'wc' }).pluginDesktopTools).toEqual([])
+  })
+
   it('keeps each valid plugin command hotkey that nothing else has', () => {
     const merged = mergeWithDefaults({
       pluginHotkeys: {

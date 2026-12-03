@@ -58,6 +58,7 @@ export const IPC = {
   pluginsRunnable: 'plugins:runnable',
   pluginsReportError: 'plugins:report-error',
   pluginsResetAiUsage: 'plugins:reset-ai-usage',
+  pluginsSetDesktopTools: 'plugins:set-desktop-tools',
   // The plugin API's main-side half (spec §15): only for plugins running now.
   pluginLoadData: 'plugin-api:load-data',
   pluginSaveData: 'plugin-api:save-data',
@@ -121,7 +122,7 @@ export const IPC = {
   pluginAiChunk: 'plugin-api:ai-chunk',
   pluginToolCall: 'plugin-api:tool-call',
   pluginToolCancel: 'plugin-api:tool-cancel',
-  pluginsAiUsageChanged: 'plugins:ai-usage-changed',
+  pluginsInfoChanged: 'plugins:info-changed',
   assistantChunk: 'assistant:chunk',
   claudeDesktopStatusChanged: 'claude-desktop:status-changed'
 } as const
@@ -657,6 +658,8 @@ export type PluginInfo = {
   // be deleted, can't be enabled.
   error?: string
   aiUsage?: PluginAiUsage // what its ra.ai calls have cost so far, if it made any
+  offersTools?: boolean // running and offering assistant tools (ra.ai.registerTool)
+  desktopTools?: boolean // its tools are offered to Claude Desktop too (off by default)
 }
 
 // A plugin's running total of AI costs (ra.ai.complete/stream, spec §15), kept per plugin id.
@@ -668,6 +671,7 @@ export type PluginsState = {
   community: boolean // Settings > Plugins > Community plugins (off by default)
   warned: boolean // the full-access warning has been accepted once
   restricted: boolean // Restricted mode: no plugin runs this session (config unchanged)
+  claudeDesktop: boolean // Preferences > Connect to Claude Desktop is on
   plugins: PluginInfo[]
 }
 
@@ -885,7 +889,8 @@ export type Api = {
     runnable(): Promise<RunnablePlugin[]>
     reportError(report: PluginErrorReport): Promise<void>
     resetAiUsage(id: string): Promise<PluginsState> // its AI cost total back to nothing
-    onAiUsageChange(cb: () => void): Unsubscribe // a plugin's AI total went up
+    setDesktopTools(id: string, on: boolean): Promise<PluginsState> // offer its tools to Claude Desktop
+    onInfoChange(cb: () => void): Unsubscribe // an AI total went up, or a plugin's tools changed
   }
   columns: {
     create(input: ColumnCreateInput): Promise<Column[]>

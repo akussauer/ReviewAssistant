@@ -7,6 +7,7 @@ import type { PluginErrorReport, PluginsState, RunnablePlugin } from '../shared/
 import { dialog } from './dialogs'
 import { t } from './i18n'
 import { createLogger, log, type Logger } from './log'
+import { offersToDesktop, toolHost } from './pluginTools'
 import { listPlugins, pluginFile, toInfo, type ListedPlugin } from './plugins'
 import { createMarker, startChoice } from './restricted'
 import { closeReview, config } from './review'
@@ -139,14 +140,23 @@ const listed = (): ListedPlugin[] =>
   listPlugins(pluginsRoot(), config.get().enabledPlugins, app.getVersion())
 
 export function pluginsState(): PluginsState {
-  const { communityPlugins, communityPluginsWarned, pluginAiCosts } = config.get()
+  const { communityPlugins, communityPluginsWarned, pluginAiCosts, claudeDesktop } = config.get()
+  const withTools = new Set(toolHost.list().map((t) => t.plugin.id))
   return {
     community: communityPlugins,
     warned: communityPluginsWarned,
     restricted,
+    claudeDesktop,
     plugins: listed().map((p) => {
-      const usage = p.id ? pluginAiCosts[p.id] : undefined
-      return usage ? { ...toInfo(p), aiUsage: usage } : toInfo(p)
+      const info = toInfo(p)
+      if (!p.id) return info
+      const usage = pluginAiCosts[p.id]
+      return {
+        ...info,
+        ...(usage ? { aiUsage: usage } : {}),
+        ...(withTools.has(p.id) ? { offersTools: true } : {}),
+        ...(offersToDesktop(p.id) ? { desktopTools: true } : {})
+      }
     })
   }
 }

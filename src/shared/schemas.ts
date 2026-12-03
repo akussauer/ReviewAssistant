@@ -438,6 +438,7 @@ export const PluginAiCompleteSchema = z.object({
   stream: z.boolean()
 })
 export const PluginAiCancelSchema = z.object({ id: PluginIdSchema, requestId: AiRequestId })
+export const PluginDesktopToolsSchema = z.object({ id: PluginIdSchema, on: z.boolean() })
 export const PluginAiUsageSchema = z.object({
   cost: z.number().finite().min(0),
   estimated: z.boolean(),

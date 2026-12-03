@@ -494,7 +494,11 @@ export const en = {
     aiUsageUnknown: 'AI: {requests}, price unknown',
     aiRequests: { one: '{count} request', other: '{count} requests' },
     aiCostUnknown: 'some prices unknown',
-    resetAiUsage: 'Reset'
+    resetAiUsage: 'Reset',
+    desktopTools: 'Offer its tools to Claude Desktop',
+    desktopToolsHint:
+      'Claude Desktop sees them while this plugin runs. An extension saved before this version only has the built-in tools: save it again in Preferences. A tool that uses AI is paid from your API key, even when Claude Desktop calls it.',
+    desktopToolsOff: 'Turn on Connect to Claude Desktop in Preferences for this to work.'
   },
   // The assistant panel (spec §10).
   assistant: {

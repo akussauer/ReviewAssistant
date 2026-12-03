@@ -501,7 +501,11 @@ export const de: Messages<En> = {
     aiUsageUnknown: 'KI: {requests}, Preis unbekannt',
     aiRequests: { one: '{count} Anfrage', other: '{count} Anfragen' },
     aiCostUnknown: 'einige Preise unbekannt',
-    resetAiUsage: 'Zurücksetzen'
+    resetAiUsage: 'Zurücksetzen',
+    desktopTools: 'Seine Werkzeuge Claude Desktop anbieten',
+    desktopToolsHint:
+      'Claude Desktop sieht sie, solange dieses Plugin läuft. Eine vor dieser Version gespeicherte Erweiterung kennt nur die eingebauten Werkzeuge: Speichern Sie sie in den Optionen erneut. Ein Werkzeug, das KI nutzt, wird über Ihren API-Schlüssel bezahlt, auch wenn Claude Desktop es aufruft.',
+    desktopToolsOff: 'Schalten Sie dafür „Mit Claude Desktop verbinden“ in den Optionen ein.'
   },
   assistant: {
     thisTab: { one: 'Dieser Tab ({count} Zeile)', other: 'Dieser Tab ({count} Zeilen)' },

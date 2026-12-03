@@ -25,6 +25,7 @@ export function buildManifest(opts: {
     long_description:
       'Lets Claude list the tabs and columns of your open review and read or search its rows. ' +
       'Review Assistant must be running with "Connect to Claude Desktop" turned on. ' +
+      'Plugins can add read-only tools of their own while they run, if you allow it in the app. ' +
       'Nothing in the review can be changed through this extension.',
     author: { name: opts.author },
     icon: 'icon.png',
@@ -38,6 +39,8 @@ export function buildManifest(opts: {
       }
     },
     tools: TOOL_NAMES.map((name) => ({ name, description: TOOL_DESCRIPTIONS[name].description })),
+    tools_generated: true, // plugin tools are added while the app runs
+
     compatibility: { platforms: ['win32', 'darwin'], runtimes: { node: '>=18.0.0' } }
   }
 }

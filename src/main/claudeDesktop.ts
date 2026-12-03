@@ -8,13 +8,16 @@ import { IPC, type ClaudeDesktopStatus } from '../shared/ipc'
 import { t } from './i18n'
 import { log } from './log'
 import { buildBundle, buildManifest } from './mcp/bundle'
-import { pipePath, startPipeServer, type PipeServer } from './mcp/pipe'
+import { TOOL_NAMES, type ToolName } from '../shared/mcp'
+import { pipePath, startPipeServer, type PipeHandler, type PipeServer } from './mcp/pipe'
 import { runTool } from './mcp/tools'
+import { desktopListings, desktopTools, onDesktopToolsChanged, toolHost } from './pluginTools'
 import { config, currentFile, getDb, liveWindow } from './review'
 
 // Connect to Claude Desktop (spec §10.1, plan M8a). While the setting is on, a local pipe
-// lets our Claude Desktop extension read the open review with read-only tools. Off: no
-// pipe exists. The chat itself happens in Claude Desktop, on the user's own plan.
+// lets our Claude Desktop extension read the open review with read-only tools, plus the
+// tools of plugins the user lets it have (plan M12c). Off: no pipe exists. The chat itself
+// happens in Claude Desktop, on the user's own plan.
 
 let server: PipeServer | null = null
 let status: ClaudeDesktopStatus = { state: 'off', calls: 0, lastCall: null }
@@ -49,14 +52,36 @@ function token(): string {
   return fresh
 }
 
-// One tool call from Claude Desktop, answered from the open review.
-function handle(tool: Parameters<typeof runTool>[2], args: unknown): string {
-  const file = currentFile()
-  if (!file) throw new Error('No review is open in Review Assistant. Ask the user to open one.')
-  const text = runTool(getDb(), file.name, tool, args)
+const counted = (tool: string): void => {
   log.info(`Claude Desktop: ${tool}`)
   setStatus({ calls: status.calls + 1, lastCall: new Date().toISOString() })
-  return text
+}
+
+// One tool call from Claude Desktop: a built-in tool reads the open review here (read-only,
+// mcp/tools.ts); a plugin's tool runs in the page like the assistant's (spec §15), with
+// the review's reads only, if its plugin is running and offers it to Claude Desktop.
+const handle: PipeHandler = {
+  async call(tool, args, signal) {
+    // Plugin tools too (spec §10.1 "Which file"): they read the review open in the app.
+    const file = currentFile()
+    if (!file) throw new Error('No review is open in Review Assistant. Ask the user to open one.')
+    if ((TOOL_NAMES as readonly string[]).includes(tool)) {
+      const text = runTool(getDb(), file.name, tool as ToolName, args)
+      counted(tool)
+      return text
+    }
+    if (!desktopTools().some((t) => t.name === tool))
+      throw new Error(
+        `Review Assistant doesn’t offer a tool called "${tool}" now: its plugin is off, or isn’t offering tools to Claude Desktop.`
+      )
+    // The page runs it; without one the call would only wait for the time limit.
+    if (!liveWindow()) throw new Error('Review Assistant’s window is closed. Try again shortly.')
+    const text = await toolHost.run(tool, args, signal)
+    counted(tool)
+    return text
+  },
+  listTools: desktopListings,
+  onToolsChanged: onDesktopToolsChanged
 }
 
 // Matches the pipe to the setting: called at startup and whenever settings are saved.

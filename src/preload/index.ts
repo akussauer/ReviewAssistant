@@ -128,10 +128,11 @@ const api: Api = {
     runnable: () => invoke(IPC.pluginsRunnable),
     reportError: (report) => invoke(IPC.pluginsReportError, report),
     resetAiUsage: (id) => invoke(IPC.pluginsResetAiUsage, id),
-    onAiUsageChange: (cb) => {
+    setDesktopTools: (id, on) => invoke(IPC.pluginsSetDesktopTools, { id, on }),
+    onInfoChange: (cb) => {
       const listener = (): void => cb()
-      ipcRenderer.on(IPC.pluginsAiUsageChanged, listener)
-      return () => ipcRenderer.removeListener(IPC.pluginsAiUsageChanged, listener)
+      ipcRenderer.on(IPC.pluginsInfoChanged, listener)
+      return () => ipcRenderer.removeListener(IPC.pluginsInfoChanged, listener)
     }
   },
   pluginApi: {

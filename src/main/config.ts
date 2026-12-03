@@ -60,7 +60,10 @@ const ConfigSchema = z.object({
   showSearchBar: z.boolean(),
   // What each plugin's ra.ai calls have cost (spec §15), by plugin id; shown in Settings >
   // Plugins. Kept when a plugin is off or deleted, so reinstalling doesn't hide it.
-  pluginAiCosts: z.record(PluginIdSchema, PluginAiUsageSchema)
+  pluginAiCosts: z.record(PluginIdSchema, PluginAiUsageSchema),
+  // Plugins (by id) whose assistant tools Claude Desktop is offered too (spec §15; off by
+  // default). Kept while a plugin is off; dropped when it's deleted.
+  pluginDesktopTools: z.array(z.string())
 })
 
 export type Config = z.infer<typeof ConfigSchema>
@@ -77,7 +80,8 @@ export const DEFAULT_CONFIG: Config = {
   modelCache: null,
   mcpToken: null,
   showSearchBar: false,
-  pluginAiCosts: {}
+  pluginAiCosts: {},
+  pluginDesktopTools: []
 }
 
 export const MAX_RECENT = 10

@@ -66,6 +66,7 @@ declare module "shared/ipc" {
         readonly pluginsRunnable: "plugins:runnable";
         readonly pluginsReportError: "plugins:report-error";
         readonly pluginsResetAiUsage: "plugins:reset-ai-usage";
+        readonly pluginsSetDesktopTools: "plugins:set-desktop-tools";
         readonly pluginLoadData: "plugin-api:load-data";
         readonly pluginSaveData: "plugin-api:save-data";
         readonly pluginFileGet: "plugin-api:file-get";
@@ -127,7 +128,7 @@ declare module "shared/ipc" {
         readonly pluginAiChunk: "plugin-api:ai-chunk";
         readonly pluginToolCall: "plugin-api:tool-call";
         readonly pluginToolCancel: "plugin-api:tool-cancel";
-        readonly pluginsAiUsageChanged: "plugins:ai-usage-changed";
+        readonly pluginsInfoChanged: "plugins:info-changed";
         readonly assistantChunk: "assistant:chunk";
         readonly claudeDesktopStatusChanged: "claude-desktop:status-changed";
     };
@@ -504,6 +505,8 @@ declare module "shared/ipc" {
         enabled: boolean;
         error?: string;
         aiUsage?: PluginAiUsage;
+        offersTools?: boolean;
+        desktopTools?: boolean;
     };
     export type PluginAiUsage = {
         cost: number;
@@ -515,6 +518,7 @@ declare module "shared/ipc" {
         community: boolean;
         warned: boolean;
         restricted: boolean;
+        claudeDesktop: boolean;
         plugins: PluginInfo[];
     };
     export type RunnablePlugin = {
@@ -699,7 +703,8 @@ declare module "shared/ipc" {
             runnable(): Promise<RunnablePlugin[]>;
             reportError(report: PluginErrorReport): Promise<void>;
             resetAiUsage(id: string): Promise<PluginsState>;
-            onAiUsageChange(cb: () => void): Unsubscribe;
+            setDesktopTools(id: string, on: boolean): Promise<PluginsState>;
+            onInfoChange(cb: () => void): Unsubscribe;
         };
         columns: {
             create(input: ColumnCreateInput): Promise<Column[]>;

@@ -66,8 +66,9 @@ export function PluginsDialog({ onClose }: { onClose: () => void }): React.JSX.E
     const failed = (err: unknown): void => setError(reason(err))
     window.api.themes.list().then(setThemes).catch(failed)
     window.api.plugins.list().then(setPluginsState).catch(failed)
-    // A plugin's AI calls keep adding to its total while the dialog is open.
-    return window.api.plugins.onAiUsageChange(() => {
+    // A plugin's AI calls keep adding to its total while the dialog is open, and a plugin
+    // that has just started may offer tools.
+    return window.api.plugins.onInfoChange(() => {
       window.api.plugins.list().then(setPluginsState).catch(failed)
     })
   }, [])
@@ -222,6 +223,10 @@ export function PluginsDialog({ onClose }: { onClose: () => void }): React.JSX.E
                 }
                 onDelete={(p) => setDeleting({ kind: 'plugin', folder: p.folder, name: p.name })}
                 onResetAi={(id) => run(window.api.plugins.resetAiUsage(id), setPluginsState)}
+                claudeDesktop={plugins.claudeDesktop}
+                onDesktopTools={(id, on) =>
+                  run(window.api.plugins.setDesktopTools(id, on), setPluginsState)
+                }
               />
             </>
           )}
@@ -307,12 +312,41 @@ function AiUsage(props: { usage: PluginAiUsage; onReset(): void }): React.JSX.El
   )
 }
 
+// "Offer tools to Claude Desktop" (spec §15): shown while the plugin offers assistant
+// tools, or while it's on (so it can be turned off with the plugin stopped).
+function DesktopTools(props: {
+  on: boolean
+  connected: boolean
+  onChange(on: boolean): void
+}): React.JSX.Element {
+  const t = useT()
+  return (
+    <span className="mt-1 block text-xs text-muted-foreground">
+      <label className="flex items-center gap-2">
+        <input
+          type="checkbox"
+          checked={props.on}
+          onChange={(e) => props.onChange(e.target.checked)}
+        />
+        <span>{t('plugins.desktopTools')}</span>
+      </label>
+      {props.on && (
+        <span className="block">
+          {t(props.connected ? 'plugins.desktopToolsHint' : 'plugins.desktopToolsOff')}
+        </span>
+      )}
+    </span>
+  )
+}
+
 function PluginTable(props: {
   plugins: PluginInfo[]
   active: boolean // community plugins on and not restricted: enabled plugins run
   onToggle(plugin: PluginInfo, enabled: boolean): void
   onDelete(plugin: PluginInfo): void
   onResetAi(id: string): void
+  claudeDesktop: boolean // Preferences > Connect to Claude Desktop is on
+  onDesktopTools(id: string, on: boolean): void
 }): React.JSX.Element {
   const t = useT()
   const loaded = usePluginHost((s) => s.loaded)
@@ -356,6 +390,13 @@ function PluginTable(props: {
                 )}
                 {p.id && p.aiUsage && (
                   <AiUsage usage={p.aiUsage} onReset={() => props.onResetAi(p.id!)} />
+                )}
+                {p.id && (p.offersTools || p.desktopTools) && (
+                  <DesktopTools
+                    on={p.desktopTools === true}
+                    connected={props.claudeDesktop}
+                    onChange={(on) => props.onDesktopTools(p.id!, on)}
+                  />
                 )}
               </td>
               <td className="px-3 py-2">

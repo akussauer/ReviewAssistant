@@ -34,6 +34,7 @@ import {
   PluginSetToolsSchema,
   PluginToolOutcomeSchema,
   PluginIdSchema,
+  PluginDesktopToolsSchema,
   ProviderSchema,
   RowCreateSchema,
   SearchBarSchema,
@@ -115,6 +116,7 @@ import {
   deleteTheme,
   endRestrictedMode,
   resetPluginAiUsage,
+  setPluginDesktopTools,
   openPluginsFolder,
   openThemesFolder,
   setActiveTheme,
@@ -234,6 +236,9 @@ export function registerIpc({ dev }: { dev: boolean }): void {
   handle(IPC.pluginsRunnable, NoInput, runnablePlugins)
   handle(IPC.pluginsReportError, PluginErrorReportSchema, logPluginError)
   handle(IPC.pluginsResetAiUsage, PluginIdSchema, resetPluginAiUsage)
+  handle(IPC.pluginsSetDesktopTools, PluginDesktopToolsSchema, ({ id, on }) =>
+    setPluginDesktopTools(id, on)
+  )
   // The plugin API's main-side half (spec §15); each refuses plugins that aren't running.
   handle(IPC.pluginLoadData, PluginIdOnly, ({ id }) => loadPluginData(id))
   handle(IPC.pluginSaveData, PluginSaveDataSchema, ({ id, data }) => savePluginData(id, data))

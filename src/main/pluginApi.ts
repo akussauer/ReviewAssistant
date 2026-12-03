@@ -73,21 +73,23 @@ const ai = createPluginAi({
     try {
       const all = config.get().pluginAiCosts
       config.update({ pluginAiCosts: { ...all, [id]: addToUsage(all[id], cost) } })
-      aiUsageChanged()
+      pluginInfoChanged()
     } catch (err) {
       log.warn(`Plugin ${id}: could not save its AI cost total: ${String(err)}`)
     }
   }
 })
 
-// An open Plugins dialog shows the new total; at most once a second.
+// An open Plugins dialog shows the new total, or which plugins offer tools; at most once a
+// second.
 let usageTimer: ReturnType<typeof setTimeout> | null = null
-function aiUsageChanged(): void {
+function pluginInfoChanged(): void {
   usageTimer ??= setTimeout(() => {
     usageTimer = null
-    liveWindow()?.webContents.send(IPC.pluginsAiUsageChanged)
+    liveWindow()?.webContents.send(IPC.pluginsInfoChanged)
   }, 1000)
 }
+toolHost.onChanged(pluginInfoChanged)
 export const pluginAiComplete = ai.complete
 export const pluginAiCancel = ai.cancel
 

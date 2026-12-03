@@ -11,6 +11,7 @@ import {
 } from '../shared/ipc'
 import { log } from './log'
 import { endRestricted, pluginsRoot, pluginsState, stopUnwanted } from './pluginHost'
+import { forgetDesktopTools, setDesktopTools } from './pluginTools'
 import { config, liveWindow } from './review'
 import {
   installTheme,
@@ -196,6 +197,14 @@ export function resetPluginAiUsage(id: string): PluginsState {
   return pluginsState()
 }
 
+// The plugin's "Offer tools to Claude Desktop" switch (Settings > Plugins). Claude Desktop
+// is told at once if it's connected.
+export function setPluginDesktopTools(id: string, on: boolean): PluginsState {
+  setDesktopTools(id, on)
+  log.info(`Plugin ${id}: tools ${on ? 'offered' : 'no longer offered'} to Claude Desktop`)
+  return pluginsState()
+}
+
 export function endRestrictedMode(): PluginsState {
   endRestricted()
   log.info('Restricted mode ended: plugins back on for this session')
@@ -206,9 +215,10 @@ export async function deletePlugin(folder: string): Promise<PluginsState> {
   const { id } = listedPlugin(folder)
   await shell.trashItem(join(pluginsRoot(), folder))
   log.info(`Moved plugin ${folder} to the Recycle Bin`)
-  // Its AI cost total goes too: the dialog could no longer show or reset it.
+  // Its AI cost total and Claude Desktop switch go too: the dialog could no longer show them.
   const costs = { ...config.get().pluginAiCosts }
   if (id) delete costs[id]
+  if (id) forgetDesktopTools(id)
   config.update({
     enabledPlugins: config.get().enabledPlugins.filter((f) => f !== folder),
     pluginAiCosts: costs

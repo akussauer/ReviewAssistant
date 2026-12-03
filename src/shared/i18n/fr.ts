@@ -508,7 +508,12 @@ export const fr: Messages<En> = {
     aiUsageUnknown: 'IA : {requests}, prix inconnu',
     aiRequests: { one: '{count} requête', other: '{count} requêtes' },
     aiCostUnknown: 'certains prix inconnus',
-    resetAiUsage: 'Réinitialiser'
+    resetAiUsage: 'Réinitialiser',
+    desktopTools: 'Proposer ses outils à Claude Desktop',
+    desktopToolsHint:
+      'Claude Desktop les voit tant que ce plugin tourne. Une extension enregistrée avant cette version n’a que les outils intégrés : enregistrez-la de nouveau dans les Préférences. Un outil qui utilise l’IA est payé avec votre clé API, même quand Claude Desktop l’appelle.',
+    desktopToolsOff:
+      'Activez « Se connecter à Claude Desktop » dans les Préférences pour que cela fonctionne.'
   },
   assistant: {
     thisTab: { one: 'Cet onglet ({count} ligne)', other: 'Cet onglet ({count} lignes)' },

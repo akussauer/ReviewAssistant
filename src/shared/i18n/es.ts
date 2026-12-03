@@ -500,7 +500,11 @@ export const es: Messages<En> = {
     aiUsageUnknown: 'IA: {requests}, precio desconocido',
     aiRequests: { one: '{count} solicitud', other: '{count} solicitudes' },
     aiCostUnknown: 'algunos precios desconocidos',
-    resetAiUsage: 'Restablecer'
+    resetAiUsage: 'Restablecer',
+    desktopTools: 'Ofrecer sus herramientas a Claude Desktop',
+    desktopToolsHint:
+      'Claude Desktop las ve mientras este plugin está activo. Una extensión guardada antes de esta versión solo tiene las herramientas integradas: vuelva a guardarla en Preferencias. Una herramienta que usa IA se paga con su clave API, aunque la llame Claude Desktop.',
+    desktopToolsOff: 'Active «Conectar con Claude Desktop» en Preferencias para que funcione.'
   },
   assistant: {
     thisTab: { one: 'Esta pestaña ({count} fila)', other: 'Esta pestaña ({count} filas)' },
