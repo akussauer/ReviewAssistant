@@ -14,7 +14,10 @@ import { join, resolve } from 'path'
 import type {
   PluginFsEntry,
   PluginOpenDialogInput,
+  PluginProviderInput,
   PluginRequestInput,
+  PluginToolInput,
+  PluginToolOutcome,
   PluginRequestResult,
   PluginSaveDialogInput
 } from '../shared/ipc'
@@ -22,8 +25,14 @@ import { deletePluginValue, getPluginValue, pluginKeys, setPluginValue } from '.
 import { samePath } from './config'
 import { dialog } from './dialogs'
 import { log } from './log'
-import { pluginsRoot, runningFolder } from './pluginHost'
-import { currentFile, getDb, liveWindow } from './review'
+import { IPC } from '../shared/ipc'
+import { aiTarget } from './assistant'
+import { addToUsage, createPluginAi } from './llm/pluginAi'
+import { streamChat } from './llm/providers'
+import { clearPluginProviders, setPluginProviders } from './llm/registry'
+import { toolHost } from './pluginTools'
+import { onPluginsStopped, pluginsRoot, runningFolder, runningName } from './pluginHost'
+import { config, currentFile, getDb, liveWindow } from './review'
 
 // The plugin API's main-side half (spec §15): what plugins can't do from the page, done
 // here for them. Plugins are user-trusted and have full access (that's the agreed model),
@@ -42,6 +51,74 @@ function running(id: string): string {
   if (!folder) throw new Error(`Plugin "${id}" is not running`)
   return folder
 }
+
+// ---- ra.ai.registerProvider: descriptions only; the app does the talking (registry.ts)
+
+// Only while running (not during the unload grace): nothing new is added on the way out.
+export function setProviders(id: string, providers: PluginProviderInput[]): void {
+  const name = runningName(id)
+  if (!name) throw new Error(`Plugin "${id}" is not running`)
+  setPluginProviders({ id, name }, providers)
+}
+
+// ---- ra.ai.complete/stream: the user's provider, key and models (llm/pluginAi.ts)
+
+const ai = createPluginAi({
+  target: aiTarget,
+  running: (id) => runningName(id) !== undefined,
+  stream: streamChat,
+  onChunk: (chunk) => liveWindow()?.webContents.send(IPC.pluginAiChunk, chunk),
+  // The reply never depends on the total being saved (e.g. config.json locked for a moment).
+  addCost(id, cost) {
+    try {
+      const all = config.get().pluginAiCosts
+      config.update({ pluginAiCosts: { ...all, [id]: addToUsage(all[id], cost) } })
+      pluginInfoChanged()
+    } catch (err) {
+      log.warn(`Plugin ${id}: could not save its AI cost total: ${String(err)}`)
+    }
+  }
+})
+
+// An open Plugins dialog shows the new total, or which plugins offer tools; at most once a
+// second.
+let usageTimer: ReturnType<typeof setTimeout> | null = null
+function pluginInfoChanged(): void {
+  usageTimer ??= setTimeout(() => {
+    usageTimer = null
+    liveWindow()?.webContents.send(IPC.pluginsInfoChanged)
+  }, 1000)
+}
+toolHost.onChanged(pluginInfoChanged)
+export const pluginAiComplete = ai.complete
+export const pluginAiCancel = ai.cancel
+
+// A plugin that stops takes its providers with it (its keys are kept, like its settings),
+// and its AI requests are cancelled.
+onPluginsStopped((ids) =>
+  ids.forEach((id) => {
+    setPluginProviders({ id, name: id }, [])
+    ai.stopPlugin(id)
+    toolHost.dropPlugin(id)
+  })
+)
+
+// The page (re)loads: its plugins start afresh, so what they added in main goes.
+export function pluginsPageLoading(): void {
+  clearPluginProviders()
+  ai.stopAll()
+  toolHost.clear()
+}
+
+// ---- ra.ai.registerTool: the assistant runs them (pluginTools.ts, llm/tools.ts)
+
+export function setTools(id: string, tools: PluginToolInput[]): void {
+  const name = runningName(id)
+  if (!name) throw new Error(`Plugin "${id}" is not running`)
+  toolHost.setPluginTools({ id, name }, tools)
+}
+
+export const toolResult = (outcome: PluginToolOutcome): void => toolHost.result(outcome)
 
 // ---- ra.storage: <userData>/Plugins/<folder>/data.json
 

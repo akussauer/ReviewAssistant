@@ -1,7 +1,7 @@
 import Anthropic from '@anthropic-ai/sdk'
 import type { Usage } from '../../shared/assistant'
 import type { ModelInfo } from '../../shared/ipc'
-import type { ChatMessageIn, Connection, Fetch, StreamPart } from './providers'
+import type { ChatMessageIn, ChatTool, Connection, Fetch, StreamPart, ToolCall } from './providers'
 import { t } from '../i18n'
 
 // Claude through Anthropic's own API (spec §10), using the official SDK: it handles the
@@ -68,7 +68,11 @@ function friendly(err: unknown): Error {
     if (err.status === 402) return new Error(t('providers.noCredit'))
     if (err.status === 529) return new Error(t('providers.overloaded'))
     const status = err.status === undefined ? '' : ` ${err.status}`
-    return new Error(`${t('providers.anthropicAnswered', { status })}: ${err.message}`)
+    // `status` kept, so the chat can tell "these tools were refused" (400) from the rest.
+    return Object.assign(
+      new Error(`${t('providers.anthropicAnswered', { status })}: ${err.message}`),
+      { status: err.status }
+    )
   }
   return err instanceof Error ? err : new Error(String(err))
 }
@@ -145,24 +149,85 @@ function replyCostOf(
   return total
 }
 
+type Turn = {
+  role: 'user' | 'assistant'
+  content:
+    | string
+    | (
+        | { type: 'text'; text: string }
+        | { type: 'tool_use'; id: string; name: string; input: unknown }
+        | { type: 'tool_result'; tool_use_id: string; content: string; is_error?: boolean }
+      )[]
+}
+
+// The conversation in Anthropic's form: a reply's tool calls are content blocks, and the
+// tools' results go back in one user turn.
+export function anthropicTurns(messages: ChatMessageIn[]): Turn[] {
+  const turns: Turn[] = []
+  for (const m of messages) {
+    if (m.role === 'system') continue
+    if (m.role === 'tool') {
+      const block = {
+        type: 'tool_result' as const,
+        tool_use_id: m.toolCallId,
+        content: m.content,
+        ...(m.isError ? { is_error: true } : {})
+      }
+      const last = turns.at(-1)
+      if (
+        last?.role === 'user' &&
+        Array.isArray(last.content) &&
+        last.content[0]?.type === 'tool_result'
+      )
+        last.content.push(block)
+      else turns.push({ role: 'user', content: [block] })
+    } else if ('toolCalls' in m) {
+      turns.push({
+        role: 'assistant',
+        content: [
+          ...(m.content ? [{ type: 'text' as const, text: m.content }] : []),
+          ...m.toolCalls.map((c) => ({
+            type: 'tool_use' as const,
+            id: c.id,
+            name: c.name,
+            input: c.input
+          }))
+        ]
+      })
+    } else turns.push({ role: m.role, content: m.content })
+  }
+  return turns
+}
+
 export async function* streamAnthropic(
   conn: Connection,
   model: string,
   messages: ChatMessageIn[],
   signal: AbortSignal,
-  fetchFn?: Fetch
+  fetchFn?: Fetch,
+  tools: ChatTool[] = []
 ): AsyncGenerator<StreamPart> {
-  // Anthropic takes the system prompt separately from the conversation.
-  const system = messages.find((m) => m.role === 'system')?.content
-  const turns = messages.flatMap((m) =>
-    m.role === 'system' ? [] : [{ role: m.role, content: m.content }]
-  )
+  // Anthropic takes the system prompt separately from the conversation; a plugin's request
+  // may have several system messages, joined here.
+  const system = messages
+    .filter((m) => m.role === 'system')
+    .map((m) => m.content)
+    .join('\n\n')
   const stream = client(conn, fetchFn).beta.messages.stream(
     {
       model,
       max_tokens: MAX_REPLY_TOKENS,
       ...(system ? { system } : {}),
-      messages: turns,
+      messages: anthropicTurns(messages),
+      ...(tools.length
+        ? {
+            tools: tools.map((x) => ({
+              name: x.name,
+              description: x.description,
+              input_schema: x.inputSchema as { type: 'object' }
+            }))
+          }
+        : {}),
       // If Claude's safety checks decline, Anthropic retries on the model it recommends.
       ...(FALLBACK_MODELS.has(model)
         ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const }
@@ -193,6 +258,18 @@ export async function* streamAnthropic(
       const why = final.stop_details?.category ? ` (${final.stop_details.category})` : ''
       throw new Error(t('providers.declined', { why }))
     }
+    // A reply cut off at its length limit may end in a call with half its input: not run.
+    const cut = final.stop_reason === 'max_tokens'
+    const uses = final.content.filter((b) => b.type === 'tool_use')
+    const toolCalls: ToolCall[] = uses.map((b, i) => ({
+      id: b.id,
+      name: b.name,
+      input: b.input,
+      ...(cut && i === uses.length - 1
+        ? { invalid: 'The call was cut off at the reply’s length limit' }
+        : {})
+    }))
+    if (toolCalls.length) yield { toolCalls }
     const u = final.usage
     const usage: Usage = {
       prompt_tokens: inputOf(u),

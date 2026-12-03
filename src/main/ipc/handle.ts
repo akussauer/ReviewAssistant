@@ -16,7 +16,13 @@ export function handle<S extends z.ZodType, R>(
       // `await` so errors from async handlers are caught and logged too.
       return await fn(schema.parse(raw))
     } catch (err) {
-      log.error(`IPC ${channel} failed: ${err instanceof Error ? err.message : String(err)}`)
+      // An expected refusal (e.g. a plugin's AI call without a key) or a cancel isn't an
+      // error in the app: logged quietly, or not at all.
+      const text = `IPC ${channel} failed: ${err instanceof Error ? err.message : String(err)}`
+      if (err instanceof Error && err.name === 'AbortError') {
+        // cancelled on purpose
+      } else if ((err as { expected?: boolean }).expected) log.warn(text)
+      else log.error(text)
       throw err
     }
   })

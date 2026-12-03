@@ -1,0 +1,15 @@
+{
+  "name": "review-assistant-abstract-summary",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Gives the assistant a tool that summarises the abstracts of studies, using your AI model.",
+  "scripts": {
+    "dev": "node esbuild.config.mjs --watch",
+    "build": "tsc --noEmit && node esbuild.config.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.12",
+    "typescript": "^5.9.3"
+  }
+}

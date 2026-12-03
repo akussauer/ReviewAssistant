@@ -13,7 +13,9 @@ import {
   AcceleratorSchema,
   AssistantSettingsSchema,
   HexColour,
+  PluginAiUsageSchema,
   PluginCommandKey,
+  PluginIdSchema,
   ProviderSchema,
   SettingsSchema
 } from '../shared/schemas'
@@ -46,7 +48,8 @@ const ConfigSchema = z.object({
           name: z.string(),
           contextLength: z.number().nullable(),
           priceIn: z.number().nullable(),
-          priceOut: z.number().nullable()
+          priceOut: z.number().nullable(),
+          tools: z.boolean().optional()
         })
       )
     })
@@ -54,7 +57,13 @@ const ConfigSchema = z.object({
   // The Claude Desktop connection's secret (spec §10.1); made when first needed.
   mcpToken: z.string().nullable(),
   // Whether the search bar above the table is shown (spec §7; Ctrl+F). Hidden by default.
-  showSearchBar: z.boolean()
+  showSearchBar: z.boolean(),
+  // What each plugin's ra.ai calls have cost (spec §15), by plugin id; shown in Settings >
+  // Plugins. Kept when a plugin is off or deleted, so reinstalling doesn't hide it.
+  pluginAiCosts: z.record(PluginIdSchema, PluginAiUsageSchema),
+  // Plugins (by id) whose assistant tools Claude Desktop is offered too (spec §15; off by
+  // default). Kept while a plugin is off; dropped when it's deleted.
+  pluginDesktopTools: z.array(z.string())
 })
 
 export type Config = z.infer<typeof ConfigSchema>
@@ -70,7 +79,9 @@ export const DEFAULT_CONFIG: Config = {
   communityPluginsWarned: false,
   modelCache: null,
   mcpToken: null,
-  showSearchBar: false
+  showSearchBar: false,
+  pluginAiCosts: {},
+  pluginDesktopTools: []
 }
 
 export const MAX_RECENT = 10
@@ -147,6 +158,17 @@ function mergeMarkdownColours(raw: unknown): Config['markdownColours'] {
   return kept
 }
 
+// Each plugin's valid AI cost total is kept; a bad entry doesn't reset the others.
+function mergeAiCosts(raw: unknown): Config['pluginAiCosts'] {
+  const given = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+  const kept: Config['pluginAiCosts'] = {}
+  for (const [id, value] of Object.entries(given)) {
+    const parsed = PluginAiUsageSchema.safeParse(value)
+    if (PluginIdSchema.safeParse(id).success && parsed.success) kept[id] = parsed.data
+  }
+  return kept
+}
+
 // Electron's English dictionaries; the reference app also offered en_JM, en_NG, … which
 // Chromium doesn't have (they used to fall back silently to the system's language).
 const CHROMIUM_ENGLISH = ['en-AU', 'en-CA', 'en-GB', 'en-US']
@@ -174,9 +196,11 @@ export function mergeWithDefaults(raw: unknown): Config {
             ? mergeMarkdownColours(obj.markdownColours)
             : key === 'assistant'
               ? mergeAssistant(obj.assistant)
-              : key === 'spellcheckLanguages'
-                ? (obj.spellcheckLanguages ?? fromLegacySpellcheck(obj.spellcheckLanguage))
-                : obj[key]
+              : key === 'pluginAiCosts'
+                ? mergeAiCosts(obj.pluginAiCosts)
+                : key === 'spellcheckLanguages'
+                  ? (obj.spellcheckLanguages ?? fromLegacySpellcheck(obj.spellcheckLanguage))
+                  : obj[key]
     const parsed = (fieldSchema as z.ZodType).safeParse(value)
     merged[key] = parsed.success ? parsed.data : DEFAULT_CONFIG[key as keyof Config]
   }

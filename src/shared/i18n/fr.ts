@@ -414,6 +414,10 @@ export const fr: Messages<En> = {
       openai: 'Compatible OpenAI',
       ollama: 'Ollama (sur cet ordinateur)'
     },
+    pluginProvider: '{name} (plugin : {plugin})',
+    pluginProviderSame: '{name} (plugin)',
+    missingProvider: '{id} (indisponible : son plugin est désactivé ou ne l’ajoute plus)',
+    getKey: 'Obtenir une clé',
     address: 'Adresse',
     key: 'Clé d’API',
     remove: 'Supprimer',
@@ -498,7 +502,18 @@ export const fr: Messages<En> = {
       'Si un plugin fait geler ou planter l’application, il vous sera proposé de démarrer sans plugins. Maintenir la touche Maj au démarrage de l’application fait de même.',
     turnOn: 'Activer',
     failed: 'Erreur : {reason}',
-    running: 'En cours'
+    running: 'En cours',
+    aiUsage: 'IA : {cost} en {requests}',
+    aiUsageEstimated: 'IA : environ {cost} en {requests}',
+    aiUsageUnknown: 'IA : {requests}, prix inconnu',
+    aiRequests: { one: '{count} requête', other: '{count} requêtes' },
+    aiCostUnknown: 'certains prix inconnus',
+    resetAiUsage: 'Réinitialiser',
+    desktopTools: 'Proposer ses outils à Claude Desktop',
+    desktopToolsHint:
+      'Claude Desktop les voit tant que ce plugin tourne. Une extension enregistrée avant cette version n’a que les outils intégrés : enregistrez-la de nouveau dans les Préférences. Un outil qui utilise l’IA est payé avec votre clé API, même quand Claude Desktop l’appelle.',
+    desktopToolsOff:
+      'Activez « Se connecter à Claude Desktop » dans les Préférences pour que cela fonctionne.'
   },
   assistant: {
     thisTab: { one: 'Cet onglet ({count} ligne)', other: 'Cet onglet ({count} lignes)' },
@@ -551,6 +566,15 @@ export const fr: Messages<En> = {
     empty:
       'Posez des questions sur les lignes affichées dans cet onglet. L’assistant peut les lire mais ne les modifie jamais.',
     thinking: 'Réflexion…',
+    usingTool: 'Utilise {tool}…',
+    usedTools: 'Utilisé : {names}',
+    chooseSkill: 'Compétence…',
+    skillTooltip:
+      'Compétence de {plugin} : envoyée comme consignes avec chaque message de cet onglet. {description}',
+    skillOff: '{name} (plugin désactivé)',
+    skillOffTooltip:
+      'Son plugin est désactivé, elle n’est donc pas envoyée ; elle reprend dès que le plugin est de retour',
+    sentWithSkill: 'Compétence : {name}',
     attachTooltip: 'Joindre des fichiers .txt, .md ou .pdf au prochain message',
     rowsChipTooltip:
       'Les lignes affichées dans cet onglet (après filtres), avec toutes les colonnes. Retirez-le pour ne pas les envoyer avec le prochain message.',
@@ -672,6 +696,8 @@ export const fr: Messages<En> = {
   },
   assistantMain: {
     noKey: 'Aucune clé d’API. Définissez-en une dans Paramètres → Préférences.',
+    addressChanged:
+      'L’adresse du fournisseur a changé depuis l’enregistrement de sa clé. Saisissez de nouveau la clé dans Paramètres → Préférences.',
     checkFailed: 'La vérification de la clé a échoué : {reason}',
     connected: 'Connecté',
     unavailable: 'L’assistant n’est pas disponible',
@@ -688,8 +714,18 @@ export const fr: Messages<En> = {
       'Ce message est trop long pour le modèle. Retirez la puce de l’onglet ou certains fichiers, ou choisissez un modèle avec un contexte plus grand.',
     stopped: 'Arrêté',
     emptyReply: 'La réponse était vide',
+    tooManyTools: 'Arrêté après {count} tours d’utilisation d’outils',
     noSafeStorage:
       'Cet ordinateur ne peut pas stocker la clé de façon sécurisée ; elle n’a donc pas été enregistrée'
+  },
+  // ra.ai.complete/stream, as plugins see them (spec §15).
+  pluginAi: {
+    noProvider: 'Aucun fournisseur d’IA n’est prêt : {reason}',
+    tooMany: 'Ce plugin a déjà {count} requêtes d’IA en cours ; attendez qu’une se termine',
+    noModel: 'Aucun modèle n’est choisi dans Paramètres → Préférences → Assistant',
+    modelNotEnabled:
+      'Le modèle « {model} » ne fait pas partie de ceux cochés dans Paramètres → Préférences → Assistant',
+    tooLarge: 'La requête est trop grande pour le contexte du modèle'
   },
   providers: {
     noKey: 'Aucune clé d’API enregistrée',
@@ -699,6 +735,8 @@ export const fr: Messages<En> = {
     answered: 'Le fournisseur a répondu {status}',
     unreachable: 'Impossible de joindre {host}',
     emptyBody: 'Le fournisseur a envoyé une réponse vide',
+    unavailable:
+      'Le fournisseur « {id} » n’est pas disponible : le plugin qui l’ajoute est désactivé ou ne l’ajoute plus',
     reportedError: 'Le fournisseur a signalé une erreur',
     notAllowed: 'Cette clé n’est pas autorisée à utiliser ce modèle',
     noSuchModel: 'Anthropic ne propose pas ce modèle',

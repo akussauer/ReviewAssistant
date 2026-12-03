@@ -410,6 +410,10 @@ export const de: Messages<En> = {
       openai: 'OpenAI-kompatibel',
       ollama: 'Ollama (auf diesem Computer)'
     },
+    pluginProvider: '{name} (Plugin: {plugin})',
+    pluginProviderSame: '{name} (Plugin)',
+    missingProvider: '{id} (nicht verfügbar: sein Plugin ist aus oder fügt ihn nicht mehr hinzu)',
+    getKey: 'Schlüssel holen',
     address: 'Adresse',
     key: 'API-Schlüssel',
     remove: 'Entfernen',
@@ -491,7 +495,17 @@ export const de: Messages<En> = {
       'Wenn ein Plugin die App einfrieren oder abstürzen lässt, wird Ihnen angeboten, ohne Plugins zu starten. Dasselbe erreichen Sie, wenn Sie beim Start der App die Umschalttaste gedrückt halten.',
     turnOn: 'Einschalten',
     failed: 'Fehler: {reason}',
-    running: 'Läuft'
+    running: 'Läuft',
+    aiUsage: 'KI: {cost} in {requests}',
+    aiUsageEstimated: 'KI: etwa {cost} in {requests}',
+    aiUsageUnknown: 'KI: {requests}, Preis unbekannt',
+    aiRequests: { one: '{count} Anfrage', other: '{count} Anfragen' },
+    aiCostUnknown: 'einige Preise unbekannt',
+    resetAiUsage: 'Zurücksetzen',
+    desktopTools: 'Seine Werkzeuge Claude Desktop anbieten',
+    desktopToolsHint:
+      'Claude Desktop sieht sie, solange dieses Plugin läuft. Eine vor dieser Version gespeicherte Erweiterung kennt nur die eingebauten Werkzeuge: Speichern Sie sie in den Optionen erneut. Ein Werkzeug, das KI nutzt, wird über Ihren API-Schlüssel bezahlt, auch wenn Claude Desktop es aufruft.',
+    desktopToolsOff: 'Schalten Sie dafür „Mit Claude Desktop verbinden“ in den Optionen ein.'
   },
   assistant: {
     thisTab: { one: 'Dieser Tab ({count} Zeile)', other: 'Dieser Tab ({count} Zeilen)' },
@@ -544,6 +558,15 @@ export const de: Messages<En> = {
     empty:
       'Fragen Sie zu den Zeilen in diesem Tab. Der Assistent kann sie lesen, ändert sie aber nie.',
     thinking: 'Denkt nach…',
+    usingTool: 'Verwendet {tool}…',
+    usedTools: 'Verwendet: {names}',
+    chooseSkill: 'Skill…',
+    skillTooltip:
+      'Skill von {plugin}: wird mit jeder Nachricht in diesem Tab als Anweisung gesendet. {description}',
+    skillOff: '{name} (Plugin aus)',
+    skillOffTooltip:
+      'Sein Plugin ist aus, daher wird er nicht gesendet; er gilt wieder, sobald das Plugin zurück ist',
+    sentWithSkill: 'Skill: {name}',
     attachTooltip: '.txt-, .md- oder .pdf-Dateien an die nächste Nachricht anhängen',
     rowsChipTooltip:
       'Die in diesem Tab angezeigten Zeilen (nach Filtern), mit allen Spalten. Entfernen Sie dies, um sie bei der nächsten Nachricht wegzulassen.',
@@ -665,6 +688,8 @@ export const de: Messages<En> = {
   },
   assistantMain: {
     noKey: 'Kein API-Schlüssel. Legen Sie einen unter Einstellungen → Optionen fest.',
+    addressChanged:
+      'Die Adresse des Anbieters hat sich geändert, seit sein Schlüssel gespeichert wurde. Geben Sie den Schlüssel unter Einstellungen → Optionen erneut ein.',
     checkFailed: 'Schlüsselprüfung fehlgeschlagen: {reason}',
     connected: 'Verbunden',
     unavailable: 'Der Assistent ist nicht verfügbar',
@@ -681,8 +706,19 @@ export const de: Messages<En> = {
       'Diese Nachricht ist zu groß für das Modell. Entfernen Sie den Tab-Chip oder einige Dateien oder wählen Sie ein Modell mit größerem Kontext.',
     stopped: 'Gestoppt',
     emptyReply: 'Die Antwort war leer',
+    tooManyTools: 'Nach {count} Runden mit Werkzeugen angehalten',
     noSafeStorage:
       'Dieser Computer kann den Schlüssel nicht sicher speichern, daher wurde er nicht gespeichert'
+  },
+  // ra.ai.complete/stream, as plugins see them (spec §15).
+  pluginAi: {
+    noProvider: 'Kein KI-Anbieter ist bereit: {reason}',
+    tooMany:
+      'Dieses Plugin hat bereits {count} KI-Anfragen laufen; warten Sie, bis eine fertig ist',
+    noModel: 'Unter Einstellungen → Optionen → Assistent ist kein Modell gewählt',
+    modelNotEnabled:
+      'Das Modell „{model}“ ist keines der unter Einstellungen → Optionen → Assistent angehakten',
+    tooLarge: 'Die Anfrage ist zu groß für den Kontext des Modells'
   },
   providers: {
     noKey: 'Kein API-Schlüssel gespeichert',
@@ -692,6 +728,8 @@ export const de: Messages<En> = {
     answered: 'Der Anbieter antwortete mit {status}',
     unreachable: '{host} ist nicht erreichbar',
     emptyBody: 'Der Anbieter hat eine leere Antwort gesendet',
+    unavailable:
+      'Der Anbieter „{id}“ ist nicht verfügbar: Das Plugin, das ihn hinzufügt, ist aus oder fügt ihn nicht mehr hinzu',
     reportedError: 'Der Anbieter hat einen Fehler gemeldet',
     notAllowed: 'Dieser Schlüssel darf dieses Modell nicht verwenden',
     noSuchModel: 'Anthropic bietet dieses Modell nicht an',

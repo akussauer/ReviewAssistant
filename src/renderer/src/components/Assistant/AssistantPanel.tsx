@@ -12,10 +12,21 @@ import {
   nextMessageCost,
   planRequest,
   rowsChipLabel,
+  skillTokens,
+  splitContext,
   tabModel,
   tokensFor
 } from '../../../../shared/assistant'
-import { DEFAULT_SETTINGS, MAIN_TAB_ID, type ChatMessage, type Tab } from '../../../../shared/ipc'
+import { usePluginRuntime } from '../../plugins'
+import type { RegisteredSkill } from '../../plugins/runtime'
+import {
+  DEFAULT_SETTINGS,
+  MAIN_TAB_ID,
+  SKILL_CONTEXT_PREFIX,
+  type ChatMessage,
+  type SkillInput,
+  type Tab
+} from '../../../../shared/ipc'
 import { assistantStore, reviewStore, useAssistant, useReview } from '../../store'
 import type { TabChat } from '../../store/assistant'
 import {
@@ -29,6 +40,7 @@ import {
   AlertDialogTitle
 } from '../ui/alert-dialog'
 import { Button } from '../ui/button'
+import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover'
 import { toggleAssistant } from '../../lib/assistant'
 import { isRowsChipLabel, tNow, useT } from '../../lib/i18n'
 import { BotIcon } from './BotButton'
@@ -115,6 +127,10 @@ function Chat({ tab, shownIds }: { tab: Tab; shownIds: number[] }): React.JSX.El
   const status = useAssistant((s) => s.status)
   const models = useAssistant((s) => s.models)
   const prefs = useReview((s) => s.settings?.assistant) ?? DEFAULT_SETTINGS.assistant
+  // A plugin's provider brings its own suggested models.
+  const suggestions = useAssistant(
+    (s) => s.providers.find((p) => p.id === prefs.provider)?.suggested
+  )
   const columns = useReview((s) => s.columns)
   const rowsById = useReview((s) => s.rowsById)
   const [text, setText] = useState('')
@@ -127,7 +143,25 @@ function Chat({ tab, shownIds }: { tab: Tab; shownIds: number[] }): React.JSX.El
     void assistantStore.getState().load(tab.id)
   }, [tab.id])
 
-  const offered = useMemo(() => effectiveModels(prefs, models), [prefs, models])
+  // The plugin skill chosen for this tab (spec §15): sent as standing instructions while
+  // its plugin runs; kept (and shown as off) while it doesn't.
+  const skills = usePluginRuntime((s) => s.skills)
+  const skillKey = tab.view.skill ?? null
+  const activeSkill = skills.find((s) => s.key === skillKey)
+  const skill: SkillInput | undefined = activeSkill && {
+    name: activeSkill.name,
+    plugin: activeSkill.pluginName,
+    prompt: activeSkill.prompt
+  }
+  const setSkill = (chosen: RegisteredSkill | null): void =>
+    reviewStore
+      .getState()
+      .setView(tab.id, { skill: chosen?.key ?? null, skillName: chosen?.name ?? null })
+
+  const offered = useMemo(
+    () => effectiveModels(prefs, models, suggestions),
+    [prefs, models, suggestions]
+  )
   const { model, stale } = tabModel(tab.assistantModel, offered)
   const modelInfo = models.find((m) => m.id === model)
   const limit = contextLimit(modelInfo, prefs.fallbackContext)
@@ -145,7 +179,10 @@ function Chat({ tab, shownIds }: { tab: Tab; shownIds: number[] }): React.JSX.El
     files.map((f) => ({ name: f.name, text: '' }))
   )
   const newTokens =
-    estimateTokens(wrapper) + rowsTokens + tokensFor(files.reduce((n, f) => n + f.chars, 0))
+    estimateTokens(wrapper) +
+    rowsTokens +
+    tokensFor(files.reduce((n, f) => n + f.chars, 0)) +
+    skillTokens(skill)
   const plan = planRequest(history, newTokens, limit)
   const fill = plan.tokens / limit
   const cost = useMemo(() => conversationCost(messages), [messages])
@@ -165,7 +202,7 @@ function Chat({ tab, shownIds }: { tab: Tab; shownIds: number[] }): React.JSX.El
         .getState()
         .updateTab({ id: tab.id, assistantModel: model })
         .catch((err) => reviewStore.getState().reportError(t('assistant.savingModel'), err))
-    void store.send({ tabId: tab.id, text: text.trim(), rowIds: shownIds, model })
+    void store.send({ tabId: tab.id, text: text.trim(), rowIds: shownIds, model, skill })
     setText('')
   }
 
@@ -267,6 +304,10 @@ function Chat({ tab, shownIds }: { tab: Tab; shownIds: number[] }): React.JSX.El
           chat={chat}
           rows={shownIds.length}
           disabled={readOnly || Boolean(sending)}
+          skills={skills}
+          skillKey={skillKey}
+          skillName={tab.view.skillName ?? null}
+          onSkill={setSkill}
         />
         <ChatInput
           value={text}
@@ -373,16 +414,28 @@ function Note({ children, tone }: { children: React.ReactNode; tone?: 'warn' }):
   )
 }
 
-// Files sent with a message ("📎 2 files referenced: a.pdf, b.md", as in the reference app).
+// Files sent with a message ("📎 2 files referenced: a.pdf, b.md", as in the reference app),
+// and the plugin skill it was sent with ("✦ Skill: Critique the methods").
 function FilesNote({ context }: { context: string[] }): React.JSX.Element | null {
   const t = useT()
   // The rows chip's label was saved in the UI language of the time.
-  const names = context.filter((c) => !isRowsChipLabel(c))
-  if (names.length === 0) return null
+  const { files, skill: skillName } = splitContext(context.filter((c) => !isRowsChipLabel(c)))
+  const names = files
+  const skill = skillName === null ? undefined : SKILL_CONTEXT_PREFIX + skillName
+  if (names.length === 0 && !skill) return null
   return (
-    <p className="px-1 text-[11px] text-muted-foreground">
-      📎 {t('assistant.filesReferenced', { count: names.length, names: names.join(', ') })}
-    </p>
+    <>
+      {names.length > 0 && (
+        <p className="px-1 text-[11px] text-muted-foreground">
+          📎 {t('assistant.filesReferenced', { count: names.length, names: names.join(', ') })}
+        </p>
+      )}
+      {skill && (
+        <p className="px-1 text-[11px] text-muted-foreground">
+          ✦ {t('assistant.sentWithSkill', { name: skill.slice(SKILL_CONTEXT_PREFIX.length) })}
+        </p>
+      )}
+    </>
   )
 }
 
@@ -423,10 +476,13 @@ function Messages(props: {
           <FilesNote context={sending.context} />
           <UserBubble text={sending.question} />
           <div className="rounded-lg bg-muted/60 px-3 py-2 text-sm">
-            {sending.reply ? (
-              <Markdown text={sending.reply} />
-            ) : (
-              <span className="animate-pulse text-muted-foreground">{t('assistant.thinking')}</span>
+            {sending.reply && <Markdown text={sending.reply} />}
+            {(sending.tool || !sending.reply) && (
+              <span className="animate-pulse text-muted-foreground">
+                {sending.tool
+                  ? `🔧 ${t('assistant.usingTool', { tool: sending.tool })}`
+                  : t('assistant.thinking')}
+              </span>
             )}
           </div>
         </>
@@ -455,7 +511,20 @@ function Bubble({ message }: { message: ChatMessage }): React.JSX.Element {
   return (
     <div className="rounded-lg bg-muted/60 px-3 py-2 text-sm" title={message.model ?? undefined}>
       <Markdown text={message.content} />
+      <ToolsNote context={message.context} />
     </div>
+  )
+}
+
+// The plugin tools a reply used (spec §15), saved with it.
+function ToolsNote({ context }: { context: string[] }): React.JSX.Element | null {
+  const t = useT()
+  const titles = splitContext(context).tools
+  if (titles.length === 0) return null
+  return (
+    <p className="mt-1 text-[11px] text-muted-foreground">
+      🔧 {t('assistant.usedTools', { names: titles.join(', ') })}
+    </p>
   )
 }
 
@@ -464,6 +533,10 @@ function Chips(props: {
   chat: TabChat
   rows: number
   disabled: boolean
+  skills: RegisteredSkill[]
+  skillKey: string | null
+  skillName: string | null
+  onSkill(skill: RegisteredSkill | null): void
 }): React.JSX.Element {
   const { tab, chat, rows, disabled } = props
   const store = assistantStore.getState()
@@ -508,15 +581,100 @@ function Chips(props: {
           disabled={disabled}
         />
       ))}
+      <SkillChip
+        skills={props.skills}
+        skillKey={props.skillKey}
+        skillName={props.skillName}
+        onSkill={props.onSkill}
+      />
     </div>
   )
 }
 
-function Chip(props: {
+// The tab's plugin skill (spec §15) as a chip, or a list to choose one when plugins offer
+// any. One skill per tab; choosing another replaces it.
+function SkillChip(props: {
+  skills: RegisteredSkill[]
+  skillKey: string | null
+  skillName: string | null
+  onSkill(skill: RegisteredSkill | null): void
+}): React.JSX.Element | null {
+  const t = useT()
+  const { skills, skillKey } = props
+  const [open, setOpen] = useState(false)
+  // After choosing, focus goes to the new chip's ×, where the list's button was.
+  const picked = useRef(false)
+  const removeRef = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (picked.current && skillKey) removeRef.current?.focus()
+    picked.current = false
+  }, [skillKey])
+  const active = skills.find((s) => s.key === skillKey)
+  if (skillKey) {
+    const name = active?.name ?? props.skillName ?? skillKey
+    return (
+      <Chip
+        label={active ? `✦ ${name}` : `✦ ${t('assistant.skillOff', { name })}`}
+        title={
+          active
+            ? t('assistant.skillTooltip', {
+                plugin: active.pluginName,
+                description: active.description ?? ''
+              }).trim()
+            : t('assistant.skillOffTooltip')
+        }
+        onRemove={() => props.onSkill(null)}
+        disabled={false}
+        removeRef={removeRef}
+      />
+    )
+  }
+  if (!skills.length) return null
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          className="rounded-full border border-dashed px-2 py-0.5 text-[11px] text-muted-foreground hover:bg-accent"
+        >
+          ✦ {t('assistant.chooseSkill')}
+        </button>
+      </PopoverTrigger>
+      <PopoverContent className="w-64 p-1" aria-label={t('assistant.chooseSkill')}>
+        <ul className="grid gap-0.5">
+          {skills.map((s) => (
+            <li key={s.key}>
+              <button
+                type="button"
+                className="w-full rounded-sm px-2 py-1.5 text-left text-xs hover:bg-accent focus-visible:bg-accent focus-visible:outline-none"
+                onClick={() => {
+                  picked.current = true
+                  setOpen(false)
+                  props.onSkill(s)
+                }}
+              >
+                <span className="block font-medium">{s.name}</span>
+                <span className="block text-muted-foreground">
+                  {s.description ? `${s.description} · ${s.pluginName}` : s.pluginName}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </PopoverContent>
+    </Popover>
+  )
+}
+
+function Chip({
+  removeRef,
+  ...props
+}: {
   label: string
   title: string
   onRemove(): void
   disabled: boolean
+  removeRef?: React.Ref<HTMLButtonElement>
 }): React.JSX.Element {
   const t = useT()
   return (
@@ -526,6 +684,7 @@ function Chip(props: {
     >
       <span className="truncate">{props.label}</span>
       <button
+        ref={removeRef}
         aria-label={t('columns.removeOption', { name: props.label })}
         className="rounded-full leading-none hover:text-destructive disabled:opacity-50"
         disabled={props.disabled}

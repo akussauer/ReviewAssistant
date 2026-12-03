@@ -12,8 +12,13 @@ import {
   MARKDOWN_SCOPES,
   HOTKEY_NAMES,
   MARKDOWN_KINDS,
-  PROVIDERS,
+  BUILTIN_PROVIDERS,
+  SKILL_PROMPT_CHARS,
   MAX_SPELLCHECK_LANGUAGES,
+  type PluginAiRequest,
+  type PluginProviderInput,
+  type PluginToolInput,
+  type PluginToolOutcome,
   type AssistantSettings,
   type ConnectionInput,
   type ExportKind,
@@ -104,7 +109,9 @@ const View = z.looseObject({
   search: z.string().max(2000).optional(),
   filters: z.record(z.string(), z.string().max(2000)).optional(),
   pluginPanel: z.string().max(200).nullable().optional(),
-  pluginPanelWidth: z.number().int().min(0).max(10_000).optional()
+  pluginPanelWidth: z.number().int().min(0).max(10_000).optional(),
+  skill: z.string().max(200).nullable().optional(),
+  skillName: z.string().max(60).nullable().optional()
 }) satisfies z.ZodType<TabView>
 
 export const TabCreateSchema = z.object({
@@ -172,7 +179,12 @@ export const MenuClickSchema = z.object({
 })
 export const TitleBarColoursSchema = z.object({ color: HexColour, symbolColor: HexColour })
 
-export const ProviderSchema = z.enum(PROVIDERS)
+// A built-in provider, or a plugin's: "<plugin id>/<provider id>" (spec §15). Whether a
+// plugin's is available right now is main's business, not the schema's.
+export const ProviderSchema = z.union([
+  z.enum(BUILTIN_PROVIDERS),
+  z.string().regex(/^[a-z0-9][a-z0-9_-]{0,63}\/[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/)
+])
 
 // '' = the provider's usual address. Only http(s), so a typo can't point at a file.
 const BaseUrl = z
@@ -259,8 +271,23 @@ export const SendInputSchema = z.object({
   rowIds: IdList.nullable(),
   fileIds: z.array(z.string().uuid()).max(50),
   model: ModelId,
-  generation: z.number().int()
+  generation: z.number().int(),
+  skill: z
+    .object({
+      name: z.string().trim().min(1).max(60),
+      plugin: z.string().trim().min(1).max(200),
+      prompt: z.string().trim().min(1).max(SKILL_PROMPT_CHARS)
+    })
+    .optional()
 }) satisfies z.ZodType<SendInput>
+
+// ra.ai.registerSkill (spec §15): checked in the page when a plugin registers one.
+export const PluginSkillSchema = z.object({
+  id: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/, 'Not a skill id'),
+  name: z.string().trim().min(1, 'A skill needs a name').max(60),
+  description: z.string().trim().max(300).optional(),
+  prompt: z.string().trim().min(1, 'A skill needs a prompt').max(SKILL_PROMPT_CHARS)
+})
 
 export const FileIdSchema = z.string().uuid()
 
@@ -353,3 +380,105 @@ export const PluginSaveDialogSchema = z.object({
     filters: FileFilters.optional()
   })
 }) satisfies z.ZodType<{ id: string; input: PluginSaveDialogInput }>
+
+// ra.ai.registerProvider (spec §15). Ids are unique within the plugin.
+const HttpUrl = z
+  .string()
+  .trim()
+  .max(500)
+  .regex(/^https?:\/\/[^\s]+$/i, 'Use an http:// or https:// address')
+const Price = z.number().finite().min(0).max(1_000_000) // USD per million tokens
+export const PluginProviderSchema = z.object({
+  id: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/, 'Not a provider id'),
+  name: z.string().trim().min(1).max(60),
+  baseUrl: HttpUrl,
+  needsKey: z.boolean().optional(),
+  keyUrl: HttpUrl.optional(),
+  models: z
+    .array(
+      z.object({
+        id: ModelId,
+        name: z.string().trim().min(1).max(200).optional(),
+        contextLength: z.number().int().positive().max(100_000_000).optional(),
+        priceIn: Price.optional(),
+        priceOut: Price.optional()
+      })
+    )
+    .max(500)
+    .optional(),
+  suggested: z.array(ModelId).max(20).optional()
+}) satisfies z.ZodType<PluginProviderInput>
+// ra.ai.complete/stream. The size limit is the model's context, checked in main; this
+// only keeps a request within reason.
+const AiRequestId = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/)
+export const PluginAiRequestSchema = z.object({
+  messages: z
+    .array(
+      z.object({
+        role: z.enum(
+          ['system', 'user', 'assistant'],
+          'A message’s role must be system, user or assistant'
+        ),
+        content: z.string('A message’s content must be text')
+      })
+    )
+    .min(1, 'A request needs at least one message')
+    .max(1000, 'A request can have at most 1000 messages')
+    .refine((m) => m.some((x) => x.role !== 'system'), 'A request needs a user message')
+    .refine(
+      (m) => m.reduce((n, x) => n + x.content.length, 0) <= 10_000_000,
+      'A request can be at most 10 million characters'
+    ),
+  model: ModelId.optional()
+}) satisfies z.ZodType<PluginAiRequest>
+export const PluginAiCompleteSchema = z.object({
+  id: PluginIdSchema,
+  requestId: AiRequestId,
+  request: PluginAiRequestSchema,
+  stream: z.boolean()
+})
+export const PluginAiCancelSchema = z.object({ id: PluginIdSchema, requestId: AiRequestId })
+export const PluginDesktopToolsSchema = z.object({ id: PluginIdSchema, on: z.boolean() })
+export const PluginAiUsageSchema = z.object({
+  cost: z.number().finite().min(0),
+  estimated: z.boolean(),
+  missing: z.boolean(),
+  requests: z.number().int().min(0)
+})
+
+// ra.ai.registerTool. The model sees "<plugin id>__<name>", which providers allow up to
+// 64 characters of letters, digits, _ and -.
+export const TOOL_NAME = /^[A-Za-z0-9_-]{1,64}$/
+export const PluginToolSchema = z.object({
+  name: z.string().regex(TOOL_NAME, 'A tool’s name can have letters, digits, _ and - only'),
+  title: z.string().trim().min(1).max(60).optional(),
+  description: z.string().trim().min(1, 'A tool needs a description').max(2000),
+  inputSchema: z
+    .record(z.string(), z.json())
+    .refine((s) => s.type === 'object', 'A tool’s inputSchema must have type: "object"')
+    .refine((s) => JSON.stringify(s).length <= 20_000, 'A tool’s inputSchema is too large')
+}) satisfies z.ZodType<PluginToolInput>
+export const PluginSetToolsSchema = z
+  .object({
+    id: PluginIdSchema,
+    tools: z
+      .array(PluginToolSchema)
+      .max(50)
+      .refine((t) => new Set(t.map((x) => x.name)).size === t.length, 'A tool name is used twice')
+  })
+  .refine(
+    ({ id, tools }) => tools.every((t) => `${id}__${t.name}`.length <= 64),
+    'A tool’s name is too long together with the plugin’s id (64 characters at most)'
+  )
+export const PluginToolOutcomeSchema = z.union([
+  z.object({ callId: AiRequestId, ok: z.literal(true), result: z.string().max(1_000_000) }),
+  z.object({ callId: AiRequestId, ok: z.literal(false), error: z.string().max(10_000) })
+]) satisfies z.ZodType<PluginToolOutcome>
+
+export const PluginSetProvidersSchema = z.object({
+  id: PluginIdSchema,
+  providers: z
+    .array(PluginProviderSchema)
+    .max(20)
+    .refine((p) => new Set(p.map((x) => x.id)).size === p.length, 'A provider id is used twice')
+})

@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_SETTINGS } from './ipc'
-import { PluginPathSchema, PluginRequestSchema, SettingsSchema, TabUpdateSchema } from './schemas'
+import {
+  PluginAiRequestSchema,
+  PluginPathSchema,
+  PluginRequestSchema,
+  ProviderSchema,
+  SendInputSchema,
+  SettingsSchema,
+  TabUpdateSchema
+} from './schemas'
 
 describe('TabUpdateSchema view', () => {
   it('keeps unknown view keys, so newer settings survive', () => {
@@ -59,5 +67,49 @@ describe('plugin API inputs', () => {
     expect(req({ url: 'https://x.org', body: new Uint8Array([1]) })).toBe(true)
     expect(req({ url: 'file:///C:/secret.txt' })).toBe(false)
     expect(req({ url: 'https://x.org', method: 'GET /evil' })).toBe(false)
+  })
+})
+
+describe('ProviderSchema', () => {
+  it('takes the built-in providers and plugins’ "<plugin>/<provider>"', () => {
+    const ok = (id: string): boolean => ProviderSchema.safeParse(id).success
+    expect(['openrouter', 'ollama', 'deepseek/deepseek', 'my-plugin/v2.chat'].every(ok)).toBe(true)
+    expect(['openrouterx', 'deepseek', 'Deep/x', 'a/b/c', '../x', 'ds/'].some(ok)).toBe(false)
+  })
+})
+
+describe('PluginAiRequestSchema', () => {
+  const ok = (r: object): boolean => PluginAiRequestSchema.safeParse(r).success
+  it('needs a user message, and keeps requests within reason', () => {
+    expect(ok({ messages: [{ role: 'user', content: 'Hi' }], model: 'a' })).toBe(true)
+    expect(ok({ messages: [{ role: 'system', content: 'Only instructions' }] })).toBe(false)
+    expect(ok({ messages: [] })).toBe(false)
+    const big = { role: 'user', content: 'x'.repeat(5_000_000) }
+    expect(ok({ messages: [big, big, big] })).toBe(false) // over 10 million characters
+  })
+})
+
+describe('skills in messages and tab views', () => {
+  const send = {
+    tabId: 1,
+    text: 'Hi',
+    rowIds: null,
+    fileIds: [],
+    model: 'm',
+    generation: 1
+  }
+  const skill = { name: 'Methods critic', plugin: 'Abstract summary', prompt: 'Be strict.' }
+  const ok = (s: object): boolean => SendInputSchema.safeParse({ ...send, skill: s }).success
+  it('takes a skill within its limits', () => {
+    expect(ok(skill)).toBe(true)
+    expect(ok({ ...skill, prompt: 'x'.repeat(20_001) })).toBe(false)
+    expect(ok({ ...skill, name: ' ' })).toBe(false)
+    expect(ok({ ...skill, name: 'x'.repeat(61) })).toBe(false)
+  })
+  it('keeps a tab’s chosen skill in its view', () => {
+    const view = (v: object): boolean => TabUpdateSchema.safeParse({ id: 1, view: v }).success
+    expect(view({ skill: 'sum/critic', skillName: 'Methods critic' })).toBe(true)
+    expect(view({ skill: null, skillName: null })).toBe(true)
+    expect(view({ skill: 'x'.repeat(201) })).toBe(false)
   })
 })

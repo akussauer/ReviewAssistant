@@ -5,14 +5,16 @@ import { tmpdir } from 'os'
 import { join } from 'path'
 import {
   MAX_REQUEST_CHARS,
-  ToolRequestSchema,
-  type ToolName,
+  PipeRequestSchema,
+  type PipeEvent,
+  type PluginToolListing,
   type ToolResponse
 } from '../../shared/mcp'
 
 // The app's end of the Claude Desktop connection (spec §10.1): a local pipe that our MCP
 // script connects to. No network port is opened. Each line is one request; a request
-// with the wrong token gets an error and the connection is closed.
+// with the wrong token gets an error and the connection is closed. Calls are answered as
+// they finish, so a slow plugin tool doesn't hold up the others.
 
 // The pipe's address, derived from the token, so only a bundle made by this install
 // finds it, and two installs don't collide. Windows: a named pipe; elsewhere a socket file.
@@ -23,7 +25,12 @@ export function pipePath(token: string, platform: NodeJS.Platform = process.plat
     : join(tmpdir(), `review-assistant-${tag}.sock`)
 }
 
-export type PipeHandler = (tool: ToolName, args: unknown) => string
+export type PipeHandler = {
+  // A tool call; `signal` aborts when Claude Desktop cancels it or the connection drops.
+  call(tool: string, args: unknown, signal: AbortSignal): string | Promise<string>
+  listTools(): PluginToolListing[] // the plugin tools offered now
+  onToolsChanged(cb: () => void): () => void
+}
 
 export type PipeServer = { close(): Promise<void> }
 
@@ -42,14 +49,22 @@ export function startPipeServer(opts: {
   handle: PipeHandler
 }): Promise<PipeServer> {
   const sockets = new Set<Socket>()
+  // Connections that have shown the right token: they're told when the tools change.
+  const trusted = new Set<Socket>()
+  const send = (socket: Socket, line: ToolResponse | PipeEvent): void => {
+    if (!socket.destroyed) socket.write(`${JSON.stringify(line)}\n`)
+  }
+  const stopListening = opts.handle.onToolsChanged(() => {
+    for (const s of trusted) send(s, { event: 'tools_changed' })
+  })
 
   const server: Server = createServer((socket) => {
     sockets.add(socket)
     socket.setEncoding('utf8')
     let buffer = ''
-    const reply = (res: ToolResponse): void => {
-      if (!socket.destroyed) socket.write(`${JSON.stringify(res)}\n`)
-    }
+    const reply = (res: ToolResponse): void => send(socket, res)
+    // This connection's calls still running, by request id.
+    const calls = new Map<number, AbortController>()
     socket.on('data', (chunk: string) => {
       buffer += chunk
       let nl: number
@@ -66,7 +81,12 @@ export function startPipeServer(opts: {
       if (buffer.length > MAX_REQUEST_CHARS) socket.destroy() // not a request we'd accept
     })
     socket.on('error', () => socket.destroy())
-    socket.on('close', () => sockets.delete(socket))
+    socket.on('close', () => {
+      sockets.delete(socket)
+      trusted.delete(socket)
+      for (const c of calls.values()) c.abort() // nobody is waiting for them now
+      calls.clear()
+    })
 
     function answer(line: string): void {
       let raw: unknown
@@ -76,7 +96,7 @@ export function startPipeServer(opts: {
         socket.destroy()
         return
       }
-      const parsed = ToolRequestSchema.safeParse(raw)
+      const parsed = PipeRequestSchema.safeParse(raw)
       if (!parsed.success) {
         const id = (raw as { id?: unknown })?.id
         reply({ id: typeof id === 'number' ? id : -1, ok: false, error: 'Invalid request' })
@@ -94,11 +114,35 @@ export function startPipeServer(opts: {
         socket.end()
         return
       }
-      try {
-        reply({ id: req.id, ok: true, text: opts.handle(req.tool, req.args) })
-      } catch (err) {
-        reply({ id: req.id, ok: false, error: reasonOf(err) })
+      trusted.add(socket)
+      if ('cancel' in req) {
+        calls.get(req.cancel)?.abort()
+        return
       }
+      if ('list' in req) {
+        try {
+          reply({ id: req.id, ok: true, tools: opts.handle.listTools() })
+        } catch (err) {
+          reply({ id: req.id, ok: false, error: reasonOf(err) })
+        }
+        return
+      }
+      const { id, tool, args } = req
+      if (calls.has(id)) {
+        reply({ id, ok: false, error: 'A call with this id is already running' })
+        return
+      }
+      const controller = new AbortController()
+      calls.set(id, controller)
+      // A handler that throws at once is answered the same way as one that rejects.
+      new Promise<string>((resolve) => resolve(opts.handle.call(tool, args, controller.signal)))
+        .then(
+          (text) => reply({ id, ok: true, text }),
+          (err: unknown) => reply({ id, ok: false, error: reasonOf(err) })
+        )
+        .finally(() => {
+          if (calls.get(id) === controller) calls.delete(id)
+        })
     }
   })
 
@@ -111,6 +155,7 @@ export function startPipeServer(opts: {
       resolve({
         close: () =>
           new Promise<void>((done) => {
+            stopListening()
             for (const s of sockets) s.destroy() // cut Claude off at once
             server.close(() => done())
           })

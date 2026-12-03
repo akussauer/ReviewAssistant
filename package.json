@@ -10,7 +10,7 @@
     "lint": "eslint --cache .",
     "typecheck:node": "tsc --noEmit -p tsconfig.node.json --composite false",
     "typecheck:web": "tsc --noEmit -p tsconfig.web.json --composite false",
-    "typecheck:examples": "tsc --noEmit -p examples/plugin-template && tsc --noEmit -p examples/word-count",
+    "typecheck:examples": "tsc --noEmit -p examples/plugin-template && tsc --noEmit -p examples/word-count && tsc --noEmit -p examples/deepseek && tsc --noEmit -p examples/abstract-summary",
     "typecheck": "npm run typecheck:node && npm run typecheck:web && npm run typecheck:examples",
     "plugin-types": "node scripts/plugin-types.mjs",
     "start": "electron-vite preview",

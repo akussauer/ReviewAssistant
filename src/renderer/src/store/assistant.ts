@@ -1,10 +1,13 @@
 import { createStore, type StoreApi } from 'zustand/vanilla'
-import type {
-  Api,
-  AssistantStatus,
-  AttachedFile,
-  ChatMessage,
-  ModelInfo
+import {
+  SKILL_CONTEXT_PREFIX,
+  type Api,
+  type AssistantStatus,
+  type ProviderInfo,
+  type AttachedFile,
+  type ChatMessage,
+  type ModelInfo,
+  type SkillInput
 } from '../../../shared/ipc'
 
 // The chat panels' state (spec §10), kept apart from the review store: it's per tab, and
@@ -15,7 +18,8 @@ export type TabChat = {
   messages: ChatMessage[]
   loaded: boolean
   // While a reply is coming: the question just sent, and the reply so far.
-  sending: { question: string; context: string[]; reply: string } | null
+  // tool: a plugin tool the assistant is using right now (spec §15), by title.
+  sending: { question: string; context: string[]; reply: string; tool: string | null } | null
   error: string | null
   files: AttachedFile[]
   includeRows: boolean // the "This tab" chip; removed for one message at most
@@ -24,6 +28,7 @@ export type TabChat = {
 
 export type AssistantState = {
   status: AssistantStatus | null
+  providers: ProviderInfo[] // built-in, then plugins' (spec §15)
   models: ModelInfo[]
   chats: Record<number, TabChat>
   generation: number | undefined // of the file these chats belong to
@@ -32,7 +37,14 @@ export type AssistantState = {
   resetForFile(generation: number | undefined): void
   refreshModels(): Promise<void>
   load(tabId: number): Promise<void>
-  send(input: { tabId: number; text: string; rowIds: number[]; model: string }): Promise<void>
+  // skill: the tab's chosen plugin skill (spec §15), sent as standing instructions.
+  send(input: {
+    tabId: number
+    text: string
+    rowIds: number[]
+    model: string
+    skill?: SkillInput
+  }): Promise<void>
   stop(tabId: number): void
   clear(tabId: number): Promise<void>
   attach(tabId: number): Promise<void>
@@ -67,6 +79,7 @@ export function createAssistantStore(api: Api): AssistantStore {
 
     return {
       status: null,
+      providers: [],
       models: [],
       chats: {},
       generation: undefined,
@@ -83,13 +96,26 @@ export function createAssistantStore(api: Api): AssistantStore {
           .then(setStatus)
           .catch((err) => console.error('Could not read the assistant status', err))
         const offStatus = api.assistant.onStatusChange(setStatus)
-        const offChunk = api.assistant.onChunk(({ tabId, generation, text }) => {
+        api.assistant
+          .providers()
+          .then((providers) => set({ providers }))
+          .catch((err) => console.error('Could not read the AI providers', err))
+        const offProviders = api.assistant.onProvidersChange((providers) => set({ providers }))
+        const offChunk = api.assistant.onChunk(({ tabId, generation, text, tool }) => {
           const sending = get().chats[tabId]?.sending
           if (generation !== get().generation || !sending) return
-          patch(tabId, { sending: { ...sending, reply: sending.reply + text } })
+          // A plugin tool in use is shown until the reply's text carries on.
+          patch(tabId, {
+            sending: {
+              ...sending,
+              reply: sending.reply + text,
+              tool: tool ?? (text ? null : sending.tool)
+            }
+          })
         })
         return () => {
           offStatus()
+          offProviders()
           offChunk()
         }
       },
@@ -117,12 +143,15 @@ export function createAssistantStore(api: Api): AssistantStore {
         }
       },
 
-      async send({ tabId, text, rowIds, model }) {
+      async send({ tabId, text, rowIds, model, skill }) {
         const { files, includeRows, sending } = chat(tabId)
         const gen = get().generation
         if (sending || gen === undefined) return
-        const context = files.map((f) => f.name)
-        patch(tabId, { sending: { question: text, context, reply: '' }, error: null })
+        const context = [
+          ...files.map((f) => f.name),
+          ...(skill ? [SKILL_CONTEXT_PREFIX + skill.name] : [])
+        ]
+        patch(tabId, { sending: { question: text, context, reply: '', tool: null }, error: null })
         try {
           const result = await api.assistant.send({
             tabId,
@@ -130,7 +159,8 @@ export function createAssistantStore(api: Api): AssistantStore {
             rowIds: includeRows ? rowIds : null,
             fileIds: files.map((f) => f.id),
             model,
-            generation: gen
+            generation: gen,
+            ...(skill ? { skill } : {})
           })
           // Gone: another file was opened, or New chat was started meanwhile.
           if (gen !== get().generation || !chat(tabId).sending) return

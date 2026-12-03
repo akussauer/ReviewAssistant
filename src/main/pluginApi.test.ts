@@ -11,15 +11,27 @@ const state = vi.hoisted(() => ({
   root: '',
   running: new Map<string, string>(),
   file: null as null | { path: string; name: string; generation: number },
-  fetch: vi.fn()
+  fetch: vi.fn(),
+  stopped: (ids: string[]): void => void ids // pluginHost's onPluginsStopped callback
 }))
 
 vi.mock('electron', () => ({ net: { fetch: state.fetch } }))
 vi.mock('./dialogs', () => ({ dialog: {} }))
+// ra.ai's own rules are tested in llm/pluginAi.test.ts.
+vi.mock('./assistant', () => ({
+  aiTarget: () => {
+    throw new Error('No AI provider is ready')
+  }
+}))
 vi.mock('./log', () => ({ log: { warn: vi.fn(), info: vi.fn(), error: vi.fn() } }))
 vi.mock('./pluginHost', () => ({
   pluginsRoot: () => state.root,
-  runningFolder: (id: string) => state.running.get(id)
+  runningFolder: (id: string) => state.running.get(id),
+  runningName: (id: string) => (state.running.has(id) ? `Plugin ${id}` : undefined),
+  onPluginsStopped: (cb: (ids: string[]) => void) => {
+    state.stopped = cb
+    return () => {}
+  }
 }))
 vi.mock('./review', () => ({
   currentFile: () => state.file,
@@ -49,6 +61,17 @@ describe('the gate', () => {
       'not running'
     )
     expect(state.fetch).not.toHaveBeenCalled()
+  })
+
+  it('takes AI providers only from running plugins, named after the plugin', async () => {
+    const { providerSpec, setPluginProviders } = await import('./llm/registry')
+    const provider = { id: 'p', name: 'P', baseUrl: 'https://p.example/v1' }
+    expect(() => api.setProviders('other', [provider])).toThrow('not running')
+    api.setProviders('wc', [provider])
+    expect(providerSpec('wc/p')?.plugin).toEqual({ id: 'wc', name: 'Plugin wc' })
+    state.stopped(['wc']) // the plugin stops: its providers go with it
+    expect(providerSpec('wc/p')).toBeUndefined()
+    setPluginProviders({ id: 'wc', name: '' }, [])
   })
 
   it('refuses file storage for a file that is no longer open', () => {

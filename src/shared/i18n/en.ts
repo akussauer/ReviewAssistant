@@ -403,6 +403,10 @@ export const en = {
       openai: 'OpenAI-compatible',
       ollama: 'Ollama (on this computer)'
     },
+    pluginProvider: '{name} (plugin: {plugin})',
+    pluginProviderSame: '{name} (plugin)',
+    missingProvider: '{id} (not available: its plugin is off or no longer adds it)',
+    getKey: 'Get a key',
     address: 'Address',
     key: 'API key',
     remove: 'Remove',
@@ -484,7 +488,17 @@ export const en = {
       'If a plugin makes the app freeze or crash, you’ll be offered to start with plugins off. Holding Shift while the app starts does the same.',
     turnOn: 'Turn on',
     failed: 'Error: {reason}',
-    running: 'Running'
+    running: 'Running',
+    aiUsage: 'AI: {cost} in {requests}',
+    aiUsageEstimated: 'AI: about {cost} in {requests}',
+    aiUsageUnknown: 'AI: {requests}, price unknown',
+    aiRequests: { one: '{count} request', other: '{count} requests' },
+    aiCostUnknown: 'some prices unknown',
+    resetAiUsage: 'Reset',
+    desktopTools: 'Offer its tools to Claude Desktop',
+    desktopToolsHint:
+      'Claude Desktop sees them while this plugin runs. An extension saved before this version only has the built-in tools: save it again in Preferences. A tool that uses AI is paid from your API key, even when Claude Desktop calls it.',
+    desktopToolsOff: 'Turn on Connect to Claude Desktop in Preferences for this to work.'
   },
   // The assistant panel (spec §10).
   assistant: {
@@ -535,6 +549,14 @@ export const en = {
     empty:
       'Ask about the rows shown in this tab. The assistant can read them but never changes them.',
     thinking: 'Thinking…',
+    usingTool: 'Using {tool}…',
+    usedTools: 'Used: {names}',
+    chooseSkill: 'Skill…',
+    skillTooltip:
+      'Skill from {plugin}: sent as instructions with every message in this tab. {description}',
+    skillOff: '{name} (plugin off)',
+    skillOffTooltip: 'Its plugin is off, so it isn’t sent; it’s used again when the plugin is back',
+    sentWithSkill: 'Skill: {name}',
     attachTooltip: 'Attach .txt, .md or .pdf files to the next message',
     rowsChipTooltip:
       'The rows shown in this tab (after filters), with all columns. Remove it to leave them out of the next message.',
@@ -659,6 +681,8 @@ export const en = {
   // The assistant, as main reports it (spec §10).
   assistantMain: {
     noKey: 'No API key. Set one in Settings → Preferences.',
+    addressChanged:
+      'The provider’s address has changed since its key was saved. Enter the key again in Settings → Preferences.',
     checkFailed: 'Key check failed: {reason}',
     connected: 'Connected',
     unavailable: 'The assistant is not available',
@@ -675,7 +699,17 @@ export const en = {
       'This message is too large for the model. Remove the tab chip or some files, or pick a model with a larger context.',
     stopped: 'Stopped',
     emptyReply: 'The reply was empty',
+    tooManyTools: 'Stopped after {count} rounds of tool use',
     noSafeStorage: 'This computer can’t store the key securely, so it was not saved'
+  },
+  // ra.ai.complete/stream, as plugins see them (spec §15).
+  pluginAi: {
+    noProvider: 'No AI provider is ready: {reason}',
+    tooMany: 'This plugin already has {count} AI requests running; wait for one to finish',
+    noModel: 'No model is chosen in Settings → Preferences → Assistant',
+    modelNotEnabled:
+      'The model “{model}” isn’t one of those ticked in Settings → Preferences → Assistant',
+    tooLarge: 'The request is too large for the model’s context'
   },
   providers: {
     noKey: 'No API key saved',
@@ -685,6 +719,8 @@ export const en = {
     answered: 'The provider answered {status}',
     unreachable: 'Could not reach {host}',
     emptyBody: 'The provider sent an empty reply',
+    unavailable:
+      'The provider “{id}” isn’t available: the plugin that adds it is off, or no longer adds it',
     reportedError: 'The provider reported an error',
     notAllowed: 'This key isn’t allowed to use that model',
     noSuchModel: 'Anthropic doesn’t offer that model',

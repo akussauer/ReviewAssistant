@@ -7,6 +7,7 @@ import type { PluginErrorReport, PluginsState, RunnablePlugin } from '../shared/
 import { dialog } from './dialogs'
 import { t } from './i18n'
 import { createLogger, log, type Logger } from './log'
+import { offersToDesktop, toolHost } from './pluginTools'
 import { listPlugins, pluginFile, toInfo, type ListedPlugin } from './plugins'
 import { createMarker, startChoice } from './restricted'
 import { closeReview, config } from './review'
@@ -139,12 +140,24 @@ const listed = (): ListedPlugin[] =>
   listPlugins(pluginsRoot(), config.get().enabledPlugins, app.getVersion())
 
 export function pluginsState(): PluginsState {
-  const { communityPlugins, communityPluginsWarned } = config.get()
+  const { communityPlugins, communityPluginsWarned, pluginAiCosts, claudeDesktop } = config.get()
+  const withTools = new Set(toolHost.list().map((t) => t.plugin.id))
   return {
     community: communityPlugins,
     warned: communityPluginsWarned,
     restricted,
-    plugins: listed().map(toInfo)
+    claudeDesktop,
+    plugins: listed().map((p) => {
+      const info = toInfo(p)
+      if (!p.id) return info
+      const usage = pluginAiCosts[p.id]
+      return {
+        ...info,
+        ...(usage ? { aiUsage: usage } : {}),
+        ...(withTools.has(p.id) ? { offersTools: true } : {}),
+        ...(offersToDesktop(p.id) ? { desktopTools: true } : {})
+      }
+    })
   }
 }
 
@@ -156,12 +169,28 @@ let served = new Map<string, string>()
 export const UNLOAD_GRACE_MS = 15_000
 const leaving = new Map<string, { folder: string; until: number }>()
 
+// id -> name, for what main shows of a running plugin (e.g. its AI providers).
+const names = new Map<string, string>()
+const stopListeners = new Set<(ids: string[]) => void>()
+
+// What a plugin added in main (e.g. AI providers) goes when it stops.
+export function onPluginsStopped(cb: (ids: string[]) => void): () => void {
+  stopListeners.add(cb)
+  return () => stopListeners.delete(cb)
+}
+
 function setServed(next: Map<string, string>): void {
   const until = Date.now() + UNLOAD_GRACE_MS
+  const stopped = [...served.keys()].filter((id) => !next.has(id))
   for (const [id, folder] of served) if (!next.has(id)) leaving.set(id, { folder, until })
   for (const id of next.keys()) leaving.delete(id)
   served = next
+  if (stopped.length) stopListeners.forEach((cb) => cb(stopped))
 }
+
+// A plugin running now (not one in its unload grace): its name, else undefined.
+export const runningName = (id: string): string | undefined =>
+  served.has(id) ? (names.get(id) ?? id) : undefined
 
 // The folder of a plugin running now, or stopped within the grace period; else undefined.
 // Gates every plugin API call in main (pluginApi.ts).
@@ -205,6 +234,7 @@ export async function runnablePlugins(): Promise<RunnablePlugin[]> {
           : []
       )
     : []
+  for (const p of list) names.set(p.id, p.name)
   setServed(new Map(list.map((p) => [p.id, p.folder])))
   setRunning(list.length > 0)
   return list

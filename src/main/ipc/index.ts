@@ -28,6 +28,13 @@ import {
   PluginRequestSchema,
   PluginSaveDataSchema,
   PluginSaveDialogSchema,
+  PluginSetProvidersSchema,
+  PluginAiCancelSchema,
+  PluginAiCompleteSchema,
+  PluginSetToolsSchema,
+  PluginToolOutcomeSchema,
+  PluginIdSchema,
+  PluginDesktopToolsSchema,
   ProviderSchema,
   RowCreateSchema,
   SearchBarSchema,
@@ -108,6 +115,8 @@ import {
   deletePlugin,
   deleteTheme,
   endRestrictedMode,
+  resetPluginAiUsage,
+  setPluginDesktopTools,
   openPluginsFolder,
   openThemesFolder,
   setActiveTheme,
@@ -130,11 +139,17 @@ import {
   pluginOpenDialog,
   pluginRequest,
   pluginSaveDialog,
-  savePluginData
+  savePluginData,
+  setProviders,
+  pluginAiCancel,
+  pluginAiComplete,
+  setTools,
+  toolResult
 } from '../pluginApi'
 import {
   assistantStatus,
   attachDialog,
+  providers,
   cachedModels,
   clear,
   detach,
@@ -220,6 +235,10 @@ export function registerIpc({ dev }: { dev: boolean }): void {
   handle(IPC.pluginsOpenFolder, NoInput, openPluginsFolder)
   handle(IPC.pluginsRunnable, NoInput, runnablePlugins)
   handle(IPC.pluginsReportError, PluginErrorReportSchema, logPluginError)
+  handle(IPC.pluginsResetAiUsage, PluginIdSchema, resetPluginAiUsage)
+  handle(IPC.pluginsSetDesktopTools, PluginDesktopToolsSchema, ({ id, on }) =>
+    setPluginDesktopTools(id, on)
+  )
   // The plugin API's main-side half (spec §15); each refuses plugins that aren't running.
   handle(IPC.pluginLoadData, PluginIdOnly, ({ id }) => loadPluginData(id))
   handle(IPC.pluginSaveData, PluginSaveDataSchema, ({ id, data }) => savePluginData(id, data))
@@ -244,6 +263,17 @@ export function registerIpc({ dev }: { dev: boolean }): void {
   )
   handle(IPC.pluginSaveDialog, PluginSaveDialogSchema, ({ id, input }) =>
     pluginSaveDialog(id, input)
+  )
+  handle(IPC.pluginAiComplete, PluginAiCompleteSchema, ({ id, requestId, request, stream }) =>
+    pluginAiComplete(id, requestId, request, stream)
+  )
+  handle(IPC.pluginAiCancel, PluginAiCancelSchema, ({ id, requestId }) =>
+    pluginAiCancel(id, requestId)
+  )
+  handle(IPC.pluginSetTools, PluginSetToolsSchema, ({ id, tools }) => setTools(id, tools))
+  handle(IPC.pluginToolResult, PluginToolOutcomeSchema, toolResult)
+  handle(IPC.pluginSetProviders, PluginSetProvidersSchema, ({ id, providers }) =>
+    setProviders(id, providers)
   )
 
   // ---- Columns
@@ -293,6 +323,7 @@ export function registerIpc({ dev }: { dev: boolean }): void {
 
   // ---- Assistant (read-only: none of these change rows or columns)
   handle(IPC.assistantStatus, NoInput, assistantStatus)
+  handle(IPC.assistantProviders, NoInput, providers)
   handle(IPC.assistantRecheck, NoInput, recheck)
   handle(IPC.assistantTest, ConnectionInputSchema, testConnection)
   handle(IPC.assistantHasKey, ProviderSchema, hasKey)

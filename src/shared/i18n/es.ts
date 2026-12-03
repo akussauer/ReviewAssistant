@@ -410,6 +410,10 @@ export const es: Messages<En> = {
       openai: 'Compatible con OpenAI',
       ollama: 'Ollama (en este equipo)'
     },
+    pluginProvider: '{name} (plugin: {plugin})',
+    pluginProviderSame: '{name} (plugin)',
+    missingProvider: '{id} (no disponible: su plugin está desactivado o ya no lo añade)',
+    getKey: 'Obtener una clave',
     address: 'Dirección',
     key: 'Clave de API',
     remove: 'Quitar',
@@ -490,7 +494,17 @@ export const es: Messages<En> = {
       'Si un complemento hace que la aplicación se congele o se cierre, se le ofrecerá iniciarla sin complementos. Mantener pulsada la tecla Mayús al iniciar la aplicación hace lo mismo.',
     turnOn: 'Activar',
     failed: 'Error: {reason}',
-    running: 'En ejecución'
+    running: 'En ejecución',
+    aiUsage: 'IA: {cost} en {requests}',
+    aiUsageEstimated: 'IA: unos {cost} en {requests}',
+    aiUsageUnknown: 'IA: {requests}, precio desconocido',
+    aiRequests: { one: '{count} solicitud', other: '{count} solicitudes' },
+    aiCostUnknown: 'algunos precios desconocidos',
+    resetAiUsage: 'Restablecer',
+    desktopTools: 'Ofrecer sus herramientas a Claude Desktop',
+    desktopToolsHint:
+      'Claude Desktop las ve mientras este plugin está activo. Una extensión guardada antes de esta versión solo tiene las herramientas integradas: vuelva a guardarla en Preferencias. Una herramienta que usa IA se paga con su clave API, aunque la llame Claude Desktop.',
+    desktopToolsOff: 'Active «Conectar con Claude Desktop» en Preferencias para que funcione.'
   },
   assistant: {
     thisTab: { one: 'Esta pestaña ({count} fila)', other: 'Esta pestaña ({count} filas)' },
@@ -543,6 +557,15 @@ export const es: Messages<En> = {
     empty:
       'Pregunta sobre las filas que se muestran en esta pestaña. El asistente puede leerlas, pero nunca las cambia.',
     thinking: 'Pensando…',
+    usingTool: 'Usando {tool}…',
+    usedTools: 'Usado: {names}',
+    chooseSkill: 'Habilidad…',
+    skillTooltip:
+      'Habilidad de {plugin}: se envía como instrucciones con cada mensaje de esta pestaña. {description}',
+    skillOff: '{name} (plugin desactivado)',
+    skillOffTooltip:
+      'Su plugin está desactivado, así que no se envía; vuelve a usarse cuando el plugin vuelva',
+    sentWithSkill: 'Habilidad: {name}',
     attachTooltip: 'Adjuntar archivos .txt, .md o .pdf al próximo mensaje',
     rowsChipTooltip:
       'Las filas mostradas en esta pestaña (tras los filtros), con todas las columnas. Quítalo para no enviarlas con el próximo mensaje.',
@@ -664,6 +687,8 @@ export const es: Messages<En> = {
   },
   assistantMain: {
     noKey: 'No hay clave de API. Configura una en Configuración → Preferencias.',
+    addressChanged:
+      'La dirección del proveedor ha cambiado desde que se guardó su clave. Vuelve a introducir la clave en Configuración → Preferencias.',
     checkFailed: 'Falló la comprobación de la clave: {reason}',
     connected: 'Conectado',
     unavailable: 'El asistente no está disponible',
@@ -680,7 +705,17 @@ export const es: Messages<En> = {
       'Este mensaje es demasiado grande para el modelo. Quita la etiqueta de la pestaña o algunos archivos, o elige un modelo con más contexto.',
     stopped: 'Detenido',
     emptyReply: 'La respuesta estaba vacía',
+    tooManyTools: 'Detenido tras {count} rondas de uso de herramientas',
     noSafeStorage: 'Este equipo no puede guardar la clave de forma segura, así que no se guardó'
+  },
+  // ra.ai.complete/stream, as plugins see them (spec §15).
+  pluginAi: {
+    noProvider: 'Ningún proveedor de IA está listo: {reason}',
+    tooMany: 'Este plugin ya tiene {count} solicitudes de IA en curso; espera a que termine una',
+    noModel: 'No hay ningún modelo elegido en Configuración → Preferencias → Asistente',
+    modelNotEnabled:
+      'El modelo «{model}» no es uno de los marcados en Configuración → Preferencias → Asistente',
+    tooLarge: 'La solicitud es demasiado grande para el contexto del modelo'
   },
   providers: {
     noKey: 'No hay ninguna clave de API guardada',
@@ -690,6 +725,8 @@ export const es: Messages<En> = {
     answered: 'El proveedor respondió {status}',
     unreachable: 'No se pudo conectar con {host}',
     emptyBody: 'El proveedor envió una respuesta vacía',
+    unavailable:
+      'El proveedor «{id}» no está disponible: el plugin que lo añade está desactivado o ya no lo añade',
     reportedError: 'El proveedor informó de un error',
     notAllowed: 'Esta clave no puede usar ese modelo',
     noSuchModel: 'Anthropic no ofrece ese modelo',

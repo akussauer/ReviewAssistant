@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from 'vitest'
-import { SYSTEM_PROMPT } from '../../shared/assistant'
+import { SYSTEM_PROMPT, systemPrompt } from '../../shared/assistant'
 import { DEFAULT_SETTINGS, MAIN_TAB_ID, type ModelInfo } from '../../shared/ipc'
 import { clearMessages, listMessages } from '../db/messages'
 import { listRows, updateCell } from '../db/rows'
 import { createTab } from '../db/tabs'
 import { columnId, freshReview } from '../db/test-utils'
 import { createAttachmentStore } from './attachments'
-import { createChat, type ChatDeps } from './chat'
+import { createChat, MAX_CALLS_PER_ROUND, type ChatDeps } from './chat'
 import type { ChatMessageIn, StreamPart } from './providers'
 
 const MODEL: ModelInfo = {
@@ -27,7 +27,10 @@ type Setup = {
 }
 
 // A chat with a fake provider that replies with `parts` and records what it was sent.
-function setup(parts: StreamPart[] | ((signal: AbortSignal) => AsyncGenerator<StreamPart>)): Setup {
+function setup(
+  parts: StreamPart[] | ((signal: AbortSignal) => AsyncGenerator<StreamPart>),
+  extra: Partial<ChatDeps> = {}
+): Setup {
   const db = freshReview()
   const sent: ChatMessageIn[][] = []
   const chunks: string[] = []
@@ -48,7 +51,10 @@ function setup(parts: StreamPart[] | ((signal: AbortSignal) => AsyncGenerator<St
             yield* parts
           })()
     },
-    onChunk: (c) => chunks.push(c.text)
+    onChunk: (c) => chunks.push(c.tool ? `[${c.tool}]` : c.text),
+    tools: () => [],
+    runTool: async () => '',
+    ...extra
   }
   return {
     db,
@@ -244,5 +250,231 @@ describe('chat', () => {
         generation: 1
       })
     ).rejects.toThrow(/different file/)
+  })
+})
+
+describe('chat with plugin tools (spec §15)', () => {
+  const tool = {
+    name: 'sum__summarize',
+    title: 'Abstract summary',
+    description: 'Summarises abstracts',
+    inputSchema: { type: 'object' }
+  }
+  const send = (chat: ReturnType<typeof createChat>): ReturnType<typeof chat.send> =>
+    chat.send({
+      tabId: MAIN_TAB_ID,
+      text: 'Sum up',
+      rowIds: null,
+      fileIds: [],
+      model: 'm',
+      generation: 1
+    })
+
+  it('runs the tools the model asks for, then saves its answer with them noted', async () => {
+    let round = 0
+    const offered: unknown[] = []
+    const runTool = vi.fn(async () => 'Row 1: a trial of pacing.')
+    const s = setup([], {
+      tools: () => [tool],
+      runTool,
+      stream: (_c, _m, messages, _signal, _f, tools) => {
+        s.sent.push([...messages])
+        offered.push(tools)
+        return reply()
+      }
+    })
+    // First a call for the tool, then the answer.
+    const reply = (): AsyncGenerator<StreamPart> =>
+      (async function* () {
+        round++
+        if (round === 1) {
+          yield { text: 'Let me look.' }
+          yield { toolCalls: [{ id: 'c1', name: 'sum__summarize', input: { rows: [1] } }] }
+          yield { usage: { prompt_tokens: 100, completion_tokens: 10, cost: 0.001 } }
+        } else {
+          yield { text: 'It is a pacing trial.' }
+          yield { usage: { prompt_tokens: 200, completion_tokens: 20, cost: 0.002 } }
+        }
+      })()
+    const result = await send(s.chat)
+    expect(runTool).toHaveBeenCalledWith('sum__summarize', { rows: [1] }, expect.any(AbortSignal))
+    // The second request carries the model's call and the tool's result.
+    expect(s.sent[1].slice(-2)).toEqual([
+      {
+        role: 'assistant',
+        content: 'Let me look.',
+        toolCalls: [{ id: 'c1', name: 'sum__summarize', input: { rows: [1] } }]
+      },
+      { role: 'tool', toolCallId: 'c1', content: 'Row 1: a trial of pacing.', isError: false }
+    ])
+    expect(offered).toEqual([[tool], [tool]])
+    expect(s.chunks).toContain('[Abstract summary]')
+    expect(result.reply).toMatchObject({
+      content: 'Let me look.\n\nIt is a pacing trial.',
+      context: ['/tool:Abstract summary'],
+      tokensIn: 300,
+      tokensOut: 30,
+      cost: expect.closeTo(0.003, 9)
+    })
+  })
+
+  it('tells the model when a tool fails, and asks again without tools if refused', async () => {
+    let round = 0
+    const offered: unknown[] = []
+    const s = setup([], {
+      tools: () => [tool],
+      runTool: async () => {
+        throw new Error('No abstract column')
+      },
+      stream: (_c, _m, messages, _signal, _f, tools) => {
+        offered.push(tools)
+        s.sent.push([...messages])
+        round++
+        return (async function* () {
+          if (round === 1)
+            throw Object.assign(new Error('400: tools not supported'), { status: 400 })
+          yield { text: 'Plain answer.' }
+        })()
+      }
+    })
+    const result = await send(s.chat)
+    expect(offered).toEqual([[tool], []])
+    expect(result.reply?.content).toBe('Plain answer.')
+    expect(result.reply?.context).toEqual([])
+  })
+
+  it('answers calls past the limits, or with bad input, without running them', async () => {
+    let round = 0
+    const runTool = vi.fn(async () => 'ok')
+    const calls = Array.from({ length: 12 }, (_, i) => ({
+      id: `c${i}`,
+      name: 'sum__summarize',
+      input: {},
+      ...(i === 0 ? { invalid: 'The arguments were not valid JSON' } : {})
+    }))
+    const s = setup([], {
+      tools: () => [tool],
+      runTool,
+      stream: (_c, _m, messages) => {
+        s.sent.push([...messages])
+        round++
+        return (async function* () {
+          if (round === 1) yield { toolCalls: calls }
+          else yield { text: 'Done.' }
+        })()
+      }
+    })
+    await send(s.chat)
+    const results = s.sent[1].filter((m) => m.role === 'tool')
+    expect(results).toHaveLength(12) // every call answered
+    expect(runTool).toHaveBeenCalledTimes(MAX_CALLS_PER_ROUND - 1) // not the bad one, nor past 10
+    expect(results[0]).toMatchObject({
+      content: 'Error: The arguments were not valid JSON',
+      isError: true
+    })
+    expect(results[11]).toMatchObject({ content: expect.stringContaining('Too many tool calls') })
+  })
+
+  it('offers no tools to a model that can’t use them, and takes OpenRouter’s 404 as a refusal', async () => {
+    const offered: unknown[] = []
+    const noTools = setup([{ text: 'Hi.' }], {
+      tools: () => [tool],
+      models: () => [{ ...MODEL, tools: false }],
+      stream: (_c, _m, _msgs, _s, _f, tools) => {
+        offered.push(tools)
+        return (async function* () {
+          yield { text: 'Hi.' }
+        })()
+      }
+    })
+    await send(noTools.chat)
+    expect(offered).toEqual([[]])
+
+    let round = 0
+    const retried = setup([], {
+      tools: () => [tool],
+      stream: (_c, _m, _msgs, _s, _f, tools) => {
+        offered.push(tools)
+        round++
+        return (async function* () {
+          if (round === 1)
+            throw Object.assign(new Error('No endpoints found that support tool use'), {
+              status: 404
+            })
+          yield { text: 'Plain.' }
+        })()
+      }
+    })
+    expect((await send(retried.chat)).reply?.content).toBe('Plain.')
+    expect(offered.slice(1)).toEqual([[tool], []])
+  })
+
+  it('stops while a tool runs: the tool is told, and the reply is saved as stopped', async () => {
+    let stopped = (): void => {}
+    const s = setup([], {
+      tools: () => [tool],
+      runTool: (_name, _input, signal) =>
+        new Promise((_res, reject) => {
+          signal.addEventListener('abort', () => reject(new Error('Stopped')))
+          stopped()
+        }),
+      stream: () =>
+        (async function* () {
+          yield { text: 'Looking.' }
+          yield { toolCalls: [{ id: 'c1', name: 'sum__summarize', input: {} }] }
+        })()
+    })
+    stopped = () => s.chat.stop(MAIN_TAB_ID)
+    const result = await send(s.chat)
+    expect(result.reply?.content).toBe('Looking.\n\n*(stopped)*')
+  })
+})
+
+describe('chat with a plugin skill (spec §15)', () => {
+  it('sends the skill as standing instructions, and notes it on the message', async () => {
+    const s = setup([{ text: 'Weak randomisation.' }])
+    const skill = {
+      name: 'Methods critic',
+      plugin: 'Abstract summary',
+      prompt: 'Critique the methods.'
+    }
+    const result = await s.chat.send({
+      tabId: MAIN_TAB_ID,
+      text: 'What about study 1?',
+      rowIds: null,
+      fileIds: [],
+      model: 'm',
+      generation: 1,
+      skill
+    })
+    expect(s.sent[0][0]).toEqual({ role: 'system', content: systemPrompt(skill) })
+    expect(systemPrompt(skill)).toContain('<skill>\nCritique the methods.\n</skill>')
+    expect(result.user.context).toEqual(['/skill:Methods critic'])
+    // The next message without it: the plain system prompt again.
+    await s.chat.send({
+      tabId: MAIN_TAB_ID,
+      text: 'And 2?',
+      rowIds: null,
+      fileIds: [],
+      model: 'm',
+      generation: 1
+    })
+    expect(s.sent[1][0]).toEqual({ role: 'system', content: SYSTEM_PROMPT })
+  })
+
+  it('counts the skill toward the request’s size', async () => {
+    const s = setup([{ text: 'x' }], { models: () => [{ ...MODEL, contextLength: 5_000 }] })
+    const big = { name: 'Huge', plugin: 'P', prompt: 'x'.repeat(19_000) } // ~4,750 tokens
+    await expect(
+      s.chat.send({
+        tabId: MAIN_TAB_ID,
+        text: 'Hi',
+        rowIds: null,
+        fileIds: [],
+        model: 'm',
+        generation: 1,
+        skill: big
+      })
+    ).rejects.toThrow(/too large/i)
   })
 })

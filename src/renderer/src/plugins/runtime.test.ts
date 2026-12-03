@@ -77,6 +77,7 @@ function setup(open: FileInfo | null = FILE): Setup {
   let onTheme: (dark: boolean) => void = () => {}
   const keyListeners: ((e: KeyboardEvent) => void)[] = []
   const notices: string[] = []
+  let aiChunk = (c: { requestId: string; text: string }): void => void c
   // The main-side plugin API: answers as main would for a running plugin.
   const main = {
     loadData: vi.fn(async () => ({ saved: true })),
@@ -96,7 +97,23 @@ function setup(open: FileInfo | null = FILE): Setup {
     fsExists: vi.fn(async () => true),
     fsMkdir: vi.fn(async () => {}),
     openDialog: vi.fn(async () => null),
-    saveDialog: vi.fn(async () => 'C:/out.bib')
+    saveDialog: vi.fn(async () => 'C:/out.bib'),
+    setProviders: vi.fn(async () => {}),
+    // Replies "ok", streaming it first through the chunk listener when asked to.
+    aiComplete: vi.fn(async (_id: string, requestId: string, _req: unknown, stream: boolean) => {
+      if (stream) aiChunk({ requestId, text: 'o' })
+      if (stream) aiChunk({ requestId, text: 'k' })
+      return { text: 'ok', model: 'a', tokensIn: 1, tokensOut: 1, cost: null, costEstimated: false }
+    }),
+    aiCancel: vi.fn(async () => {}),
+    setTools: vi.fn(async () => {}),
+    toolResult: vi.fn(async () => {}),
+    onToolCall: vi.fn(() => () => {}),
+    onToolCancel: vi.fn(() => () => {}),
+    onAiChunk: vi.fn((cb: (c: { requestId: string; text: string }) => void) => {
+      aiChunk = cb
+      return () => {}
+    })
   }
   const runtime = createPluginRuntime({
     review,
@@ -466,5 +483,222 @@ describe('the plugin runtime', () => {
     const { app } = runtime.createApp(info('wc'), BASE, () => {})
     await expect(app.fileStorage.get('k')).rejects.toThrow('No review file is open')
     expect(main.fileGet).not.toHaveBeenCalled()
+  })
+
+  it('registers AI providers with main, checked first, and removes them again', () => {
+    const { runtime, main } = setup()
+    const { app, dispose } = runtime.createApp(info('ds'), BASE, () => {})
+    const provider = { id: 'deepseek', name: 'DeepSeek', baseUrl: 'https://api.deepseek.com/v1' }
+    const off = app.ai.registerProvider(provider)
+    expect(main.setProviders).toHaveBeenLastCalledWith('ds', [provider])
+    expect(() => app.ai.registerProvider(provider)).toThrow('already registered')
+    expect(() =>
+      app.ai.registerProvider({ id: 'x', name: 'X', baseUrl: 'file:///C:/secret' })
+    ).toThrow('not valid')
+    off()
+    expect(main.setProviders).toHaveBeenLastCalledWith('ds', [])
+    app.ai.registerProvider(provider)
+    main.setProviders.mockClear()
+    dispose() // unloading: main is told too, in case the plugin is still served
+    expect(main.setProviders).toHaveBeenCalledWith('ds', [])
+  })
+
+  it('asks the model through main: complete, stream and cancel', async () => {
+    const { runtime, main } = setup()
+    const { app, dispose } = runtime.createApp(info('wc'), BASE, () => {})
+    const res = await app.ai.complete({ system: 'Be brief', prompt: 'Hi', model: 'a' })
+    expect(res.text).toBe('ok')
+    expect(main.aiComplete).toHaveBeenLastCalledWith(
+      'wc',
+      expect.any(String),
+      {
+        messages: [
+          { role: 'system', content: 'Be brief' },
+          { role: 'user', content: 'Hi' }
+        ],
+        model: 'a'
+      },
+      false
+    )
+    const pieces: string[] = []
+    await app.ai.stream({ prompt: 'Hi' }, (t) => pieces.push(t))
+    expect(pieces).toEqual(['o', 'k'])
+    await expect(app.ai.complete({ system: 'only instructions' })).rejects.toThrow(
+      'needs a user message'
+    )
+    await expect(app.ai.stream({ prompt: 'Hi' }, null as never)).rejects.toThrow('onText')
+
+    // Cancelling: main is told, and the call rejects with an AbortError.
+    const controller = new AbortController()
+    main.aiComplete.mockImplementationOnce(
+      () =>
+        new Promise((_res, reject) => {
+          controller.signal.addEventListener('abort', () => reject(new Error('cancelled')))
+        }) as never
+    )
+    const pending = app.ai.complete({ prompt: 'Hi', signal: controller.signal })
+    controller.abort()
+    await expect(pending).rejects.toMatchObject({ name: 'AbortError' })
+    expect(main.aiCancel).toHaveBeenCalledWith('wc', expect.any(String))
+    dispose()
+    await expect(app.ai.complete({ prompt: 'Hi' })).rejects.toMatchObject({ name: 'AbortError' })
+  })
+
+  it('gives the app’s refusals a code, and checks requests before sending them', async () => {
+    const { runtime, main } = setup()
+    const { app, dispose } = runtime.createApp(info('wc'), BASE, () => {})
+    main.aiComplete.mockRejectedValueOnce(
+      new Error(
+        "Error invoking remote method 'plugin-api:ai-complete': Error: [ai:no-provider] No AI provider is ready"
+      )
+    )
+    await expect(app.ai.complete({ prompt: 'Hi' })).rejects.toMatchObject({
+      code: 'no-provider',
+      message: 'No AI provider is ready'
+    })
+    main.aiComplete.mockClear()
+    await expect(
+      app.ai.complete({ messages: [{ role: 'robot', content: 'x' }] as never })
+    ).rejects.toThrow('role must be system, user or assistant')
+    await expect(app.ai.complete({ prompt: { not: 'text' } as never })).rejects.toThrow(
+      'content must be text'
+    )
+    const done = new AbortController()
+    done.abort()
+    await expect(app.ai.complete({ prompt: 'Hi', signal: done.signal })).rejects.toMatchObject({
+      name: 'AbortError'
+    })
+    expect(main.aiComplete).not.toHaveBeenCalled()
+
+    // A streamed piece arriving after the plugin was turned off is dropped.
+    const pieces: string[] = []
+    let late = (): void => {}
+    main.aiComplete.mockImplementationOnce(
+      (...args: unknown[]) =>
+        new Promise(() => {
+          const chunk = main.onAiChunk.mock.calls[0][0] as (c: object) => void
+          late = () => chunk({ requestId: args[1], text: 'late' })
+        }) as never
+    )
+    void app.ai.stream({ prompt: 'Hi' }, (t) => pieces.push(t)).catch(() => {})
+    await tick()
+    dispose()
+    late()
+    expect(pieces).toEqual([])
+  })
+
+  it('offers tools to main, runs them when asked, and answers', async () => {
+    const { runtime, main } = setup()
+    await tick()
+    const { app, dispose } = runtime.createApp(info('sum'), BASE, () => {})
+    const seen: unknown[] = []
+    app.ai.registerTool({
+      name: 'summarize',
+      title: 'Abstract summary',
+      description: 'Summarises abstracts',
+      inputSchema: { type: 'object' },
+      run: (input, ctx) => {
+        seen.push(input, ctx.review.getRows().length, typeof (ctx.review as never)['setCell'])
+        return { rows: 2 }
+      }
+    })
+    expect(main.setTools).toHaveBeenLastCalledWith('sum', [
+      {
+        name: 'summarize',
+        title: 'Abstract summary',
+        description: 'Summarises abstracts',
+        inputSchema: { type: 'object' }
+      }
+    ])
+    const call = main.onToolCall.mock.calls[0][0] as (c: object) => void
+    call({ callId: 'k1', pluginId: 'sum', name: 'summarize', input: { ids: [1] } })
+    await vi.waitFor(() =>
+      expect(main.toolResult).toHaveBeenCalledWith({ callId: 'k1', ok: true, result: '{"rows":2}' })
+    )
+    expect(seen).toEqual([{ ids: [1] }, 2, 'undefined']) // the review's reads only
+    call({ callId: 'k2', pluginId: 'sum', name: 'other', input: {} })
+    await vi.waitFor(() =>
+      expect(main.toolResult).toHaveBeenLastCalledWith({
+        callId: 'k2',
+        ok: false,
+        error: 'The tool "other" isn’t available'
+      })
+    )
+    expect(() =>
+      app.ai.registerTool({
+        name: 'bad name',
+        description: 'x',
+        inputSchema: { type: 'object' },
+        run: () => 'ok'
+      })
+    ).toThrow('letters, digits')
+    expect(() =>
+      app.ai.registerTool({
+        name: 'y',
+        description: 'x',
+        inputSchema: { type: 'string' },
+        run: () => 'ok'
+      })
+    ).toThrow('type: "object"')
+    dispose()
+    expect(main.setTools).toHaveBeenLastCalledWith('sum', [])
+  })
+
+  it('stops a running tool on cancel or when the plugin is turned off, and cuts big answers', async () => {
+    const { runtime, main } = setup()
+    const { app, dispose } = runtime.createApp(info('sum'), BASE, () => {})
+    const signals: AbortSignal[] = []
+    app.ai.registerTool({
+      name: 'slow',
+      description: 'Waits',
+      inputSchema: { type: 'object' },
+      run: (_input, { signal }) => {
+        signals.push(signal)
+        return new Promise(() => {})
+      }
+    })
+    app.ai.registerTool({
+      name: 'big',
+      description: 'Talks a lot',
+      inputSchema: { type: 'object' },
+      run: () => 'x'.repeat(300_000)
+    })
+    const call = main.onToolCall.mock.calls[0][0] as (c: object) => void
+    const cancel = main.onToolCancel.mock.calls[0][0] as (id: string) => void
+    call({ callId: 'k1', pluginId: 'sum', name: 'slow', input: {} })
+    call({ callId: 'k2', pluginId: 'sum', name: 'slow', input: {} })
+    call({ callId: 'k3', pluginId: 'sum', name: 'big', input: {} })
+    await vi.waitFor(() => expect(signals).toHaveLength(2))
+    cancel('k1')
+    expect(signals.map((s) => s.aborted)).toEqual([true, false])
+    dispose()
+    expect(signals[1].aborted).toBe(true)
+    await vi.waitFor(() =>
+      expect(main.toolResult).toHaveBeenCalledWith({
+        callId: 'k3',
+        ok: true,
+        result: expect.stringMatching(/^x{100001}$/)
+      })
+    )
+  })
+
+  it('lists skills for the assistant panel until the plugin unloads', () => {
+    const { runtime } = setup()
+    const { app, dispose } = runtime.createApp(info('sum'), BASE, () => {})
+    const skill = { id: 'critic', name: 'Methods critic', prompt: 'Critique the methods.' }
+    app.ai.registerSkill(skill)
+    expect(runtime.store.getState().skills).toEqual([
+      {
+        pluginId: 'sum',
+        pluginName: 'Plugin sum',
+        key: 'sum/critic',
+        name: 'Methods critic',
+        prompt: 'Critique the methods.'
+      }
+    ])
+    expect(() => app.ai.registerSkill(skill)).toThrow('already registered')
+    expect(() => app.ai.registerSkill({ ...skill, id: 'x', prompt: ' ' })).toThrow('needs a prompt')
+    dispose()
+    expect(runtime.store.getState().skills).toEqual([])
   })
 })

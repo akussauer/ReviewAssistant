@@ -3,6 +3,12 @@ import {
   fixedShortcut,
   type Api,
   type FileInfo,
+  parseAiError,
+  TOOL_RESULT_CHARS,
+  type PluginAiRequest,
+  type PluginProviderInput,
+  type PluginToolInput,
+  type PluginToolOutcome,
   type PluginRequestResult,
   type RunnablePlugin,
   type Settings,
@@ -11,18 +17,27 @@ import {
 import {
   commandKey,
   CONTRIBUTION_ID,
+  type AiRequest,
+  type AiResult,
   type ConfirmOptions,
   type Dispose,
   type PanelHandle,
   type PluginApp,
   type PluginEventName,
   type PluginEvents,
+  type PluginTool,
   type RequestUrlParam,
   type RequestUrlResponse,
   type RowMenuContext,
   PLUGIN_EVENTS
 } from '../../../shared/pluginApi'
-import { AcceleratorSchema } from '../../../shared/schemas'
+import {
+  AcceleratorSchema,
+  PluginAiRequestSchema,
+  PluginProviderSchema,
+  PluginSkillSchema,
+  PluginToolSchema
+} from '../../../shared/schemas'
 import { matchesHotkey } from '../lib/hotkeys'
 import type { ReviewStore } from '../store/review'
 import {
@@ -53,6 +68,13 @@ export type RegisteredRowItem = From & {
   run(context: RowMenuContext): void
 }
 export type RegisteredStatusItem = From & { key: string; el: HTMLElement }
+// A skill for the assistant panel (ra.ai.registerSkill).
+export type RegisteredSkill = From & {
+  key: string // "<plugin id>/<skill id>", as in TabView.skill
+  name: string
+  description?: string
+  prompt: string
+}
 export type RegisteredPanel = From & {
   key: string // "<plugin id>/<panel id>", as in TabView.pluginPanel
   title: string
@@ -73,6 +95,7 @@ export type RuntimeState = {
   statusItems: RegisteredStatusItem[]
   panels: RegisteredPanel[]
   sections: RegisteredSection[]
+  skills: RegisteredSkill[]
   confirms: ConfirmRequest[] // the first is shown
 }
 
@@ -135,6 +158,7 @@ const EMPTY: RuntimeState = {
   statusItems: [],
   panels: [],
   sections: [],
+  skills: [],
   confirms: []
 }
 
@@ -165,6 +189,38 @@ function toResponse(res: PluginRequestResult): RequestUrlResponse {
       return JSON.parse(this.text)
     }
   })
+}
+
+// A request as main takes it: the conversation, with `system` first and `prompt` last,
+// checked here so a mistake gets a short message rather than main's validation output.
+function aiRequest(request: AiRequest): PluginAiRequest {
+  if (!request || typeof request !== 'object') throw new TypeError('A request must be an object')
+  const { messages = [], prompt, system, model } = request
+  if (!Array.isArray(messages)) throw new TypeError('A request’s messages must be a list')
+  const all: unknown[] = [
+    ...(system !== undefined ? [{ role: 'system', content: system }] : []),
+    ...messages,
+    ...(prompt !== undefined ? [{ role: 'user', content: prompt }] : [])
+  ]
+  const parsed = PluginAiRequestSchema.safeParse({
+    messages: all,
+    ...(model !== undefined ? { model } : {})
+  })
+  if (!parsed.success)
+    throw new TypeError(`A request is not valid: ${parsed.error.issues[0].message}`)
+  return parsed.data
+}
+
+// A refusal from main as the plugin sees it: the message, and `code` to act on.
+function aiFailure(err: unknown): Error {
+  const { code, message } = parseAiError(err instanceof Error ? err.message : String(err))
+  return code ? Object.assign(new Error(message), { code }) : (err as Error)
+}
+
+function abortError(): Error {
+  const err = new Error('The request was cancelled')
+  err.name = 'AbortError'
+  return err
 }
 
 // Main's calls, failing with just the reason: Electron wraps errors from main as
@@ -228,6 +284,56 @@ export function createPluginRuntime(deps: Deps): PluginRuntime {
   const activeTab = (): ReturnType<ReviewStore['getState']>['tabs'][number] | undefined => {
     const s = review.getState()
     return s.tabs.find((t) => t.id === s.activeTabId)
+  }
+
+  // Streamed AI replies, by request id (ra.ai.stream). One listener for all plugins, added
+  // on the first stream.
+  const chunkHandlers = new Map<string, (text: string) => void>()
+  let chunksHeard = false
+  const listenForChunks = (): void => {
+    if (chunksHeard) return
+    chunksHeard = true
+    deps.api.pluginApi.onAiChunk(({ requestId, text }) => chunkHandlers.get(requestId)?.(text))
+  }
+
+  // Plugins' assistant tools (ra.ai.registerTool): main asks for one to run, by plugin and
+  // name; the answer goes back through toolResult. One listener for all plugins.
+  type ToolRunner = (input: unknown, signal: AbortSignal) => Promise<string>
+  const toolRunners = new Map<string, Map<string, ToolRunner>>() // plugin id -> name -> run
+  const toolCalls = new Map<string, { pluginId: string; controller: AbortController }>()
+  let toolsHeard = false
+  const listenForTools = (): void => {
+    if (toolsHeard) return
+    toolsHeard = true
+    // Main only takes so much (it gives the model 100,000 characters): cut before sending,
+    // and if the answer still can't be sent, say so rather than leave main waiting.
+    const answer = (outcome: PluginToolOutcome): void => {
+      const sized: PluginToolOutcome = outcome.ok
+        ? { ...outcome, result: outcome.result.slice(0, TOOL_RESULT_CHARS + 1) }
+        : { ...outcome, error: outcome.error.slice(0, 2000) }
+      deps.api.pluginApi.toolResult(sized).catch(() => {
+        void deps.api.pluginApi
+          .toolResult({
+            callId: outcome.callId,
+            ok: false,
+            error: 'The tool’s answer could not be sent'
+          })
+          .catch(() => {})
+      })
+    }
+    deps.api.pluginApi.onToolCall(({ callId, pluginId, name, input }) => {
+      const run = toolRunners.get(pluginId)?.get(name)
+      if (!run) return answer({ callId, ok: false, error: `The tool "${name}" isn’t available` })
+      const controller = new AbortController()
+      toolCalls.set(callId, { pluginId, controller })
+      run(input, controller.signal)
+        .then((result) => answer({ callId, ok: true, result }))
+        .catch((err: unknown) =>
+          answer({ callId, ok: false, error: err instanceof Error ? err.message : String(err) })
+        )
+        .finally(() => toolCalls.delete(callId))
+    })
+    deps.api.pluginApi.onToolCancel((callId) => toolCalls.get(callId)?.controller.abort())
   }
 
   const openPanel = (key: string): void => {
@@ -314,13 +420,64 @@ export function createPluginRuntime(deps: Deps): PluginRuntime {
       }
     }
 
-    const main = plainErrors(deps.api.pluginApi)
+    // Listeners aren't calls (listenForChunks, listenForTools).
+    const { onAiChunk, onToolCall, onToolCancel, ...calls } = deps.api.pluginApi
+    void [onAiChunk, onToolCall, onToolCancel]
+    const main = plainErrors(calls)
     // The open file's generation, so main refuses a call meant for a file closed since.
     const openGeneration = (): number => {
       if (!isOpen() || !file) throw new Error('No review file is open')
       return file.generation
     }
     const utf8 = new TextEncoder()
+
+    // ra.ai.complete/stream: main sends the request with the user's provider and key; a
+    // streamed reply's pieces come back through onAiChunk, by request id.
+    const asking = new Set<string>() // this plugin's requests still running
+    const ask = async (request: AiRequest, onText?: (text: string) => void): Promise<AiResult> => {
+      const input = aiRequest(request)
+      const signal = request.signal
+      if (!live || signal?.aborted) throw abortError()
+      const requestId = crypto.randomUUID()
+      const cancel = (): void => void main.aiCancel(info.id, requestId).catch(() => {})
+      if (onText) {
+        listenForChunks()
+        chunkHandlers.set(requestId, guard(onText))
+      }
+      signal?.addEventListener('abort', cancel)
+      asking.add(requestId)
+      try {
+        return await main.aiComplete(info.id, requestId, input, !!onText)
+      } catch (err) {
+        throw signal?.aborted || !live ? abortError() : aiFailure(err)
+      } finally {
+        asking.delete(requestId)
+        chunkHandlers.delete(requestId)
+        signal?.removeEventListener('abort', cancel)
+      }
+    }
+    disposers.add(() => asking.forEach((id) => void main.aiCancel(info.id, id).catch(() => {})))
+    // Its tools still running are told to stop (their signal aborts).
+    disposers.add(() => {
+      for (const call of toolCalls.values()) if (call.pluginId === info.id) call.controller.abort()
+    })
+
+    // The plugin's assistant tools; main gets the whole list (without code) after each change.
+    const tools: (PluginToolInput & { key: string })[] = []
+    const sendTools = (): void => {
+      main
+        .setTools(
+          info.id,
+          tools.map(({ key, ...t }) => (void key, t))
+        )
+        .catch(onError)
+    }
+
+    // The plugin's AI providers; main gets the whole list after each change.
+    const providers: PluginProviderInput[] = []
+    const sendProviders = (): void => {
+      main.setProviders(info.id, [...providers]).catch(onError)
+    }
 
     const app: PluginApp = Object.freeze({
       apiVersion: base.apiVersion,
@@ -478,6 +635,82 @@ export function createPluginRuntime(deps: Deps): PluginRuntime {
         list: async (path: string) => main.fsList(info.id, path),
         exists: async (path: string) => main.fsExists(info.id, path),
         mkdir: async (path: string) => main.fsMkdir(info.id, path)
+      }),
+      ai: Object.freeze({
+        complete: (request: AiRequest) => ask(request),
+        stream: async (request: AiRequest, onText: (text: string) => void) => {
+          checkFn('onText', onText)
+          return ask(request, onText)
+        },
+        registerTool(tool) {
+          const { run, ...described } = tool ?? ({} as PluginTool)
+          checkFn('A tool’s run', run)
+          const parsed = PluginToolSchema.safeParse(described)
+          if (!parsed.success)
+            throw new TypeError(`A tool is not valid: ${parsed.error.issues[0].message}`)
+          const entry = parsed.data
+          const key = `${info.id}__${entry.name}`
+          if (key.length > 64)
+            throw new TypeError(
+              `A tool’s name is too long together with the plugin’s id ("${key}": 64 characters at most)`
+            )
+          if (!live) return noop
+          if (tools.some((t) => t.name === entry.name))
+            throw new Error(`Tool "${entry.name}" is already registered`)
+          listenForTools()
+          // Read only by contract: the tool gets the review's reads and a stop signal.
+          const context = Object.freeze({ review: app.review })
+          const runner: ToolRunner = async (input, signal) => {
+            if (!live) throw new Error('The plugin was turned off')
+            const result: unknown = await run(input, { ...context, signal })
+            if (typeof result === 'string') return result
+            if (result === undefined) return ''
+            return JSON.stringify(result) ?? ''
+          }
+          const mine = toolRunners.get(info.id) ?? new Map<string, ToolRunner>()
+          toolRunners.set(info.id, mine.set(entry.name, runner))
+          tools.push({ ...entry, key })
+          sendTools()
+          return track(() => {
+            // Only its own: a newer copy of the plugin may have registered the same name.
+            if (mine.get(entry.name) === runner) mine.delete(entry.name)
+            tools.splice(
+              tools.findIndex((t) => t.key === key),
+              1
+            )
+            if (live) sendTools()
+            // As for providers: a plugin unloaded while still served must say so itself.
+            else if (!tools.length) main.setTools(info.id, []).catch(() => {})
+          })
+        },
+        registerSkill(skill) {
+          const parsed = PluginSkillSchema.safeParse(skill)
+          if (!parsed.success)
+            throw new TypeError(`A skill is not valid: ${parsed.error.issues[0].message}`)
+          const { id, ...rest } = parsed.data
+          const key = `${info.id}/${id}`
+          if (!live) return noop
+          taken(store.getState().skills, key, 'Skill')
+          return track(add('skills', { ...from, key, ...rest }))
+        },
+        registerProvider(provider) {
+          const parsed = PluginProviderSchema.safeParse(provider)
+          if (!parsed.success)
+            throw new TypeError(`A provider is not valid: ${parsed.error.issues[0].message}`)
+          const entry = parsed.data
+          if (!live) return noop
+          if (providers.some((p) => p.id === entry.id))
+            throw new Error(`Provider "${entry.id}" is already registered`)
+          providers.push(entry)
+          sendProviders()
+          return track(() => {
+            providers.splice(providers.indexOf(entry), 1)
+            if (live) sendProviders()
+            // Unloading: main drops them itself when it stops serving the plugin, but a
+            // plugin unloaded while still enabled (e.g. its onload failed) is still served.
+            else if (!providers.length) main.setProviders(info.id, []).catch(() => {})
+          })
+        }
       }),
       settings: Object.freeze({
         addSection(section) {

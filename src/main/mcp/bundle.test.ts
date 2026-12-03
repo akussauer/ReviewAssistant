@@ -66,6 +66,7 @@ describe('Claude Desktop bundle', () => {
       }
     })
     expect((manifest.tools as { name: string }[]).map((t) => t.name)).toEqual([...TOOL_NAMES])
+    expect(manifest.tools_generated).toBe(true) // plugin tools come while the app runs
   })
 
   it('packs the manifest, script and icon', () => {

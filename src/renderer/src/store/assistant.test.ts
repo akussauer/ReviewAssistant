@@ -47,6 +47,8 @@ function setup(): Setup {
   const assistant = {
     status: vi.fn(async (): Promise<AssistantStatus> => ({ state: 'ok', provider: 'openrouter' })),
     onStatusChange: vi.fn(() => () => {}),
+    providers: vi.fn(async () => []),
+    onProvidersChange: vi.fn(() => () => {}),
     onChunk: vi.fn((cb: (c: AssistantChunk) => void) => {
       chunk = cb
       return () => {}
@@ -93,7 +95,8 @@ describe('assistant store', () => {
     expect(store.getState().chats[3].sending).toEqual({
       question: 'Hi',
       context: ['a.pdf'],
-      reply: 'Hello'
+      reply: 'Hello',
+      tool: null
     })
 
     finish({

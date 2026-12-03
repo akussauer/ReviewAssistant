@@ -57,6 +57,8 @@ export const IPC = {
   pluginsEndRestricted: 'plugins:end-restricted',
   pluginsRunnable: 'plugins:runnable',
   pluginsReportError: 'plugins:report-error',
+  pluginsResetAiUsage: 'plugins:reset-ai-usage',
+  pluginsSetDesktopTools: 'plugins:set-desktop-tools',
   // The plugin API's main-side half (spec §15): only for plugins running now.
   pluginLoadData: 'plugin-api:load-data',
   pluginSaveData: 'plugin-api:save-data',
@@ -72,7 +74,13 @@ export const IPC = {
   pluginFsMkdir: 'plugin-api:fs-mkdir',
   pluginOpenDialog: 'plugin-api:open-dialog',
   pluginSaveDialog: 'plugin-api:save-dialog',
+  pluginSetProviders: 'plugin-api:set-providers',
+  pluginAiComplete: 'plugin-api:ai-complete',
+  pluginAiCancel: 'plugin-api:ai-cancel',
+  pluginSetTools: 'plugin-api:set-tools',
+  pluginToolResult: 'plugin-api:tool-result',
   assistantStatus: 'assistant:status',
+  assistantProviders: 'assistant:providers',
   assistantRecheck: 'assistant:recheck',
   assistantTest: 'assistant:test',
   assistantHasKey: 'assistant:has-key',
@@ -110,6 +118,11 @@ export const IPC = {
   notice: 'ui:notice', // main has status-bar messages waiting (ui.takeNotices)
   activeThemeChanged: 'themes:active-changed',
   assistantStatusChanged: 'assistant:status-changed',
+  assistantProvidersChanged: 'assistant:providers-changed',
+  pluginAiChunk: 'plugin-api:ai-chunk',
+  pluginToolCall: 'plugin-api:tool-call',
+  pluginToolCancel: 'plugin-api:tool-cancel',
+  pluginsInfoChanged: 'plugins:info-changed',
   assistantChunk: 'assistant:chunk',
   claudeDesktopStatusChanged: 'claude-desktop:status-changed'
 } as const
@@ -226,6 +239,10 @@ export type TabView = {
   // The plugin panel open in this tab ("<plugin id>/<panel id>"; spec §15) and its width.
   pluginPanel?: string | null
   pluginPanelWidth?: number
+  // The plugin skill chosen for this tab's chat ("<plugin id>/<skill id>"; spec §15), and
+  // its name then, shown while its plugin is off.
+  skill?: string | null
+  skillName?: string | null
   [key: string]: unknown
 }
 
@@ -394,8 +411,25 @@ export type HotkeyName = (typeof HOTKEY_NAMES)[number]
 // openai = any OpenAI-compatible endpoint. Those three are spoken to through the OpenAI
 // chat-completions format (Ollama serves it at /v1); anthropic = Claude through
 // Anthropic's own API (its SDK, in main).
-export const PROVIDERS = ['openrouter', 'anthropic', 'openai', 'ollama'] as const
-export type Provider = (typeof PROVIDERS)[number]
+export const BUILTIN_PROVIDERS = ['openrouter', 'anthropic', 'openai', 'ollama'] as const
+export type BuiltinProvider = (typeof BUILTIN_PROVIDERS)[number]
+// A provider's id: a built-in one, or a plugin's as "<plugin id>/<provider id>" (spec §15).
+export type Provider = string
+export const isBuiltinProvider = (id: string): id is BuiltinProvider =>
+  (BUILTIN_PROVIDERS as readonly string[]).includes(id)
+
+// A provider as Preferences and the chat panel see it. Built-in ones are named by the
+// page's translations; a plugin's by the plugin.
+export type ProviderInfo = {
+  id: Provider
+  name: string
+  needsKey: boolean
+  addressEditable: boolean // false: always `defaultBaseUrl`
+  defaultBaseUrl: string
+  keyUrl: string | null // where to get a key, if the provider says
+  suggested: string[] // model ids offered while none are ticked
+  plugin: { id: string; name: string } | null
+}
 
 export type AssistantSettings = {
   provider: Provider
@@ -414,6 +448,7 @@ export type ModelInfo = {
   contextLength: number | null
   priceIn: number | null
   priceOut: number | null
+  tools?: boolean // whether it can use plugin tools, where the provider says (OpenRouter)
 }
 
 // The last key check. 'none': no key saved (for providers that need one).
@@ -451,7 +486,15 @@ export type SendInput = {
   fileIds: string[]
   model: string
   generation: number // FileInfo.generation, so a send can't land in a newly opened file
+  skill?: SkillInput // the tab's chosen plugin skill, sent as standing instructions
 }
+
+// A plugin's skill (ra.ai.registerSkill, spec §15) as a message carries it.
+export type SkillInput = { name: string; plugin: string; prompt: string }
+export const SKILL_PROMPT_CHARS = 20_000
+// A saved user message's context entry for the skill it was sent with: "/skill:<name>"
+// (a file name can't contain "/").
+export const SKILL_CONTEXT_PREFIX = '/skill:'
 
 export type SendResult = {
   user: ChatMessage
@@ -460,7 +503,14 @@ export type SendResult = {
   droppedMessages: number // old messages left out to fit
 }
 
-export type AssistantChunk = { tabId: number; generation: number; text: string }
+// A piece of the reply as it arrives; `tool` names a plugin tool the assistant is using
+// right now (spec §15), shown while it runs.
+export type AssistantChunk = { tabId: number; generation: number; text: string; tool?: string }
+
+// A saved assistant message's context entry for each plugin tool it used (spec §15): the
+// tool's title after this prefix, e.g. "/tool:Abstract summary". Context entries are
+// otherwise file names, which can't contain "/".
+export const TOOL_CONTEXT_PREFIX = '/tool:'
 
 // The Claude Desktop connection (spec §10.1). off: the switch is off, nothing listens ·
 // listening: Claude Desktop's extension can read the open review · failed: see reason.
@@ -607,12 +657,21 @@ export type PluginInfo = {
   // Why it can't run, in the UI language (e.g. "This is an Obsidian plugin"): listed, can
   // be deleted, can't be enabled.
   error?: string
+  aiUsage?: PluginAiUsage // what its ra.ai calls have cost so far, if it made any
+  offersTools?: boolean // running and offering assistant tools (ra.ai.registerTool)
+  desktopTools?: boolean // its tools are offered to Claude Desktop too (off by default)
 }
+
+// A plugin's running total of AI costs (ra.ai.complete/stream, spec §15), kept per plugin id.
+// estimated: some figures were worked out from token counts; missing: some calls had no
+// known price.
+export type PluginAiUsage = { cost: number; estimated: boolean; missing: boolean; requests: number }
 
 export type PluginsState = {
   community: boolean // Settings > Plugins > Community plugins (off by default)
   warned: boolean // the full-access warning has been accepted once
   restricted: boolean // Restricted mode: no plugin runs this session (config unchanged)
+  claudeDesktop: boolean // Preferences > Connect to Claude Desktop is on
   plugins: PluginInfo[]
 }
 
@@ -657,6 +716,78 @@ export type PluginSaveDialogInput = {
   title?: string
   defaultPath?: string
   filters?: PluginFileFilter[]
+}
+
+// An AI provider a plugin adds (ra.ai.registerProvider, spec §15): a description only. The
+// app talks to it with its own code (the OpenAI chat-completions format), so the key the
+// user saves for it never leaves main.
+export type PluginProviderInput = {
+  id: string // unique within the plugin
+  name: string // e.g. "DeepSeek"
+  baseUrl: string // its OpenAI-compatible API, e.g. "https://api.deepseek.com/v1"
+  needsKey?: boolean // default true
+  keyUrl?: string // where to get a key; shown in Preferences
+  // What the app can't learn from the provider's model list: names, context sizes, prices.
+  // Models listed here are offered even if the provider's list leaves them out.
+  models?: PluginProviderModel[]
+  suggested?: string[] // model ids offered while the user has ticked none
+}
+// ra.ai.complete/stream as main gets it (spec §15): the conversation, and optionally one
+// of the models ticked in Preferences (default: the default model there).
+export type PluginAiMessage = { role: 'system' | 'user' | 'assistant'; content: string }
+export type PluginAiRequest = { messages: PluginAiMessage[]; model?: string }
+export type PluginAiResult = {
+  text: string
+  model: string
+  tokensIn: number | null // as the provider reports them
+  tokensOut: number | null
+  cost: number | null // USD; null = price unknown
+  costEstimated: boolean // worked out from token counts and list prices
+}
+export type PluginAiChunk = { requestId: string; text: string }
+
+// Why main refused a plugin's AI call, for plugins to act on (the message is translated,
+// the code isn't). Within apiVersion 1 codes are only added.
+export const AI_ERROR_CODES = [
+  'no-provider', // no provider ready: none chosen, no key, or its check failed
+  'no-model', // no model chosen in Preferences
+  'model-not-allowed', // `model` isn't one the user ticked
+  'too-large', // the request doesn't fit the model's context
+  'busy', // the plugin already has the most requests running at once
+  'not-running' // the plugin isn't running
+] as const
+export type AiErrorCode = (typeof AI_ERROR_CODES)[number]
+// Errors cross IPC as text only, so main puts the code in front: "[ai:busy] …".
+export const aiErrorText = (code: AiErrorCode, message: string): string => `[ai:${code}] ${message}`
+export function parseAiError(text: string): { code: AiErrorCode | null; message: string } {
+  const m = /^\[ai:([a-z-]+)\] ([\s\S]*)$/.exec(text)
+  const code =
+    m && (AI_ERROR_CODES as readonly string[]).includes(m[1]) ? (m[1] as AiErrorCode) : null
+  return code ? { code, message: m![2] } : { code: null, message: text }
+}
+
+// A tool a plugin offers the assistant (ra.ai.registerTool, spec §15), as main gets it. The
+// model sees it as "<plugin id>__<name>".
+export type PluginToolInput = {
+  name: string // letters, digits, _ and -
+  title?: string // shown to the user, e.g. "Abstract summary"; default: name
+  description: string // for the model: what it does and when to use it
+  inputSchema: Record<string, unknown> // JSON Schema of the input object ({ type: 'object', … })
+}
+// What the model gets of a tool's result, at most (characters).
+export const TOOL_RESULT_CHARS = 100_000
+// Main asks the page to run a tool; the page answers with toolResult.
+export type PluginToolCall = { callId: string; pluginId: string; name: string; input: unknown }
+export type PluginToolOutcome = { callId: string } & (
+  { ok: true; result: string } | { ok: false; error: string }
+)
+
+export type PluginProviderModel = {
+  id: string
+  name?: string
+  contextLength?: number // tokens
+  priceIn?: number // USD per million input tokens
+  priceOut?: number // USD per million output tokens
 }
 
 export type Unsubscribe = () => void
@@ -757,6 +888,9 @@ export type Api = {
     openFolder(): Promise<void>
     runnable(): Promise<RunnablePlugin[]>
     reportError(report: PluginErrorReport): Promise<void>
+    resetAiUsage(id: string): Promise<PluginsState> // its AI cost total back to nothing
+    setDesktopTools(id: string, on: boolean): Promise<PluginsState> // offer its tools to Claude Desktop
+    onInfoChange(cb: () => void): Unsubscribe // an AI total went up, or a plugin's tools changed
   }
   columns: {
     create(input: ColumnCreateInput): Promise<Column[]>
@@ -788,6 +922,9 @@ export type Api = {
   assistant: {
     status(): Promise<AssistantStatus>
     recheck(): Promise<AssistantStatus>
+    // Built-in providers, then those plugins add (spec §15); changes as plugins come and go.
+    providers(): Promise<ProviderInfo[]>
+    onProvidersChange(cb: (providers: ProviderInfo[]) => void): Unsubscribe
     onStatusChange(cb: (status: AssistantStatus) => void): Unsubscribe
     test(input: ConnectionInput): Promise<TestResult>
     hasKey(provider: Provider): Promise<boolean>
@@ -821,6 +958,23 @@ export type Api = {
     fsMkdir(id: string, path: string): Promise<void>
     openDialog(id: string, input: PluginOpenDialogInput): Promise<string[] | null>
     saveDialog(id: string, input: PluginSaveDialogInput): Promise<string | null>
+    // The plugin's AI providers, all of them each time ([] = none).
+    setProviders(id: string, providers: PluginProviderInput[]): Promise<void>
+    // ra.ai: the reply's text arrives through onAiChunk while stream is true.
+    aiComplete(
+      id: string,
+      requestId: string,
+      request: PluginAiRequest,
+      stream: boolean
+    ): Promise<PluginAiResult>
+    aiCancel(id: string, requestId: string): Promise<void>
+    onAiChunk(cb: (chunk: PluginAiChunk) => void): Unsubscribe
+    // The plugin's assistant tools, all of them each time ([] = none).
+    setTools(id: string, tools: PluginToolInput[]): Promise<void>
+    // Main asks for a tool to be run (and maybe stopped); the page answers with toolResult.
+    onToolCall(cb: (call: PluginToolCall) => void): Unsubscribe
+    onToolCancel(cb: (callId: string) => void): Unsubscribe
+    toolResult(outcome: PluginToolOutcome): Promise<void>
   }
   // Claude Desktop connection: turned on with the claudeDesktop setting.
   claudeDesktop: {

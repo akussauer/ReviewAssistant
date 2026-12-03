@@ -5,6 +5,9 @@ import {
   type Api,
   type AssistantChunk,
   type AssistantStatus,
+  type PluginAiChunk,
+  type PluginToolCall,
+  type ProviderInfo,
   type ClaudeDesktopStatus,
   type FileInfo,
   type MenuCommand,
@@ -123,7 +126,14 @@ const api: Api = {
     delete: (folder) => invoke(IPC.pluginsDelete, folder),
     openFolder: () => invoke(IPC.pluginsOpenFolder),
     runnable: () => invoke(IPC.pluginsRunnable),
-    reportError: (report) => invoke(IPC.pluginsReportError, report)
+    reportError: (report) => invoke(IPC.pluginsReportError, report),
+    resetAiUsage: (id) => invoke(IPC.pluginsResetAiUsage, id),
+    setDesktopTools: (id, on) => invoke(IPC.pluginsSetDesktopTools, { id, on }),
+    onInfoChange: (cb) => {
+      const listener = (): void => cb()
+      ipcRenderer.on(IPC.pluginsInfoChanged, listener)
+      return () => ipcRenderer.removeListener(IPC.pluginsInfoChanged, listener)
+    }
   },
   pluginApi: {
     loadData: (id) => invoke(IPC.pluginLoadData, { id }),
@@ -140,7 +150,28 @@ const api: Api = {
     fsExists: (id, path) => invoke(IPC.pluginFsExists, { id, path }),
     fsMkdir: (id, path) => invoke(IPC.pluginFsMkdir, { id, path }),
     openDialog: (id, input) => invoke(IPC.pluginOpenDialog, { id, input }),
-    saveDialog: (id, input) => invoke(IPC.pluginSaveDialog, { id, input })
+    saveDialog: (id, input) => invoke(IPC.pluginSaveDialog, { id, input }),
+    setProviders: (id, providers) => invoke(IPC.pluginSetProviders, { id, providers }),
+    aiComplete: (id, requestId, request, stream) =>
+      invoke(IPC.pluginAiComplete, { id, requestId, request, stream }),
+    aiCancel: (id, requestId) => invoke(IPC.pluginAiCancel, { id, requestId }),
+    onAiChunk: (cb) => {
+      const listener = (_e: IpcRendererEvent, chunk: PluginAiChunk): void => cb(chunk)
+      ipcRenderer.on(IPC.pluginAiChunk, listener)
+      return () => ipcRenderer.removeListener(IPC.pluginAiChunk, listener)
+    },
+    setTools: (id, tools) => invoke(IPC.pluginSetTools, { id, tools }),
+    onToolCall: (cb) => {
+      const listener = (_e: IpcRendererEvent, call: PluginToolCall): void => cb(call)
+      ipcRenderer.on(IPC.pluginToolCall, listener)
+      return () => ipcRenderer.removeListener(IPC.pluginToolCall, listener)
+    },
+    onToolCancel: (cb) => {
+      const listener = (_e: IpcRendererEvent, callId: string): void => cb(callId)
+      ipcRenderer.on(IPC.pluginToolCancel, listener)
+      return () => ipcRenderer.removeListener(IPC.pluginToolCancel, listener)
+    },
+    toolResult: (outcome) => invoke(IPC.pluginToolResult, outcome)
   },
   columns: {
     create: (input) => invoke(IPC.columnsCreate, input),
@@ -170,6 +201,12 @@ const api: Api = {
   assistant: {
     status: () => invoke(IPC.assistantStatus),
     recheck: () => invoke(IPC.assistantRecheck),
+    providers: () => invoke(IPC.assistantProviders),
+    onProvidersChange: (cb) => {
+      const listener = (_e: IpcRendererEvent, list: ProviderInfo[]): void => cb(list)
+      ipcRenderer.on(IPC.assistantProvidersChanged, listener)
+      return () => ipcRenderer.removeListener(IPC.assistantProvidersChanged, listener)
+    },
     onStatusChange: (cb) => {
       const listener = (_e: IpcRendererEvent, status: AssistantStatus): void => cb(status)
       ipcRenderer.on(IPC.assistantStatusChanged, listener)

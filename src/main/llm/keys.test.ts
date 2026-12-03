@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from 'fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -35,6 +35,29 @@ describe('key store', () => {
     again.set('openrouter', null)
     expect(again.has('openrouter')).toBe(false)
     expect(again.get('openai')).toBe('sk-other')
+  })
+
+  it('keeps plugins’ keys, bound to the address they were saved for', () => {
+    const dir = tempDir()
+    const keys = createKeyStore(dir, fake())
+    keys.set('ds/deepseek', 'sk-ds', 'https://api.deepseek.com')
+    const again = createKeyStore(dir, fake())
+    expect(again.get('ds/deepseek', 'https://api.deepseek.com')).toBe('sk-ds')
+    expect(again.get('ds/deepseek', 'https://elsewhere.example')).toBeNull()
+    expect(again.get('ds/deepseek')).toBeNull()
+    expect(again.has('ds/deepseek')).toBe(true)
+    expect(again.origin('ds/deepseek')).toBe('https://api.deepseek.com')
+  })
+
+  it('ignores entries that aren’t a provider’s', () => {
+    const dir = tempDir()
+    const keys = createKeyStore(dir, fake())
+    keys.set('openrouter', 'k')
+    const file = join(dir, 'assistant-keys.json')
+    const raw = JSON.parse(readFileSync(file, 'utf8'))
+    writeFileSync(file, JSON.stringify({ ...raw, '../x': 'y', 'a/b/c': 'z', 'p/q': { key: 1 } }))
+    keys.set('openai', 'k2') // rewriting drops them
+    expect(Object.keys(JSON.parse(readFileSync(file, 'utf8')))).toEqual(['openrouter', 'openai'])
   })
 
   it('refuses to save when encryption is unavailable', () => {

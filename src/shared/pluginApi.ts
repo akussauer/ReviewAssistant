@@ -1,10 +1,16 @@
 import type {
+  AiErrorCode,
   CellValue,
   ColumnType,
   ListStyle,
   PluginFsEntry,
+  PluginAiMessage,
+  PluginAiResult,
   PluginOpenDialogInput,
+  PluginProviderInput,
+  PluginProviderModel,
   PluginRequestInput,
+  PluginToolInput,
   PluginSaveDialogInput,
   TabType
 } from './ipc'
@@ -198,6 +204,69 @@ export type PluginFs = {
   mkdir(path: string): Promise<void> // with any missing parent folders
 }
 
+// ---- AI (plan M12c)
+
+export type { AiErrorCode, PluginProviderInput, PluginProviderModel, PluginToolInput }
+
+export type AiMessage = PluginAiMessage
+export type AiRequest = {
+  messages?: AiMessage[] // the conversation; or, for a single question:
+  prompt?: string // a user message (after `messages`, if both are given)
+  system?: string // instructions, sent first
+  // One of the models the user ticked in Preferences > Assistant; default: their default.
+  model?: string
+  signal?: AbortSignal // cancels the request, which then rejects with an AbortError
+}
+// What the reply cost is added to the plugin's total in Settings > Plugins.
+export type AiResult = PluginAiResult
+
+// What a tool's run gets besides its input: the review's reads only (tools are read-only),
+// and a signal that aborts when the user stops the reply or the call takes too long.
+export type ToolContext = { review: ReviewReader; signal: AbortSignal }
+
+// A tool the assistant may use (spec §15). `inputSchema` is a JSON Schema for the input
+// object the model sends; check the input yourself, since models get it wrong at times.
+// `run` returns text, or anything JSON can hold (sent as JSON); a thrown error's message
+// goes to the model, which can carry on. At most 120 s per call.
+export type PluginTool = PluginToolInput & {
+  run(input: unknown, context: ToolContext): unknown
+}
+
+// A skill: standing instructions the user can choose for a tab's chat in the assistant
+// panel (e.g. "Critique the methods"). While chosen, it's sent with every message of that
+// tab as instructions the user's own messages can override.
+export type PluginSkill = {
+  id: string // unique within the plugin
+  name: string // shown in the panel's Skill list and on its chip
+  description?: string // shown as the chip's tooltip
+  prompt: string // the instructions, up to 20,000 characters
+}
+
+export type PluginAi = {
+  // Asks the model the user chose in Preferences, with their key (which stays with the
+  // app). When the app refuses, it rejects with an Error whose message is for the user
+  // (translated) and whose `code` (AiErrorCode) is for the plugin, e.g. 'no-provider' when
+  // none is set up: a plugin should work without one, as the app does with no API key.
+  // The provider's own errors (e.g. a refused key) have no code. Cancelling rejects with
+  // an error named 'AbortError'.
+  complete(request: AiRequest): Promise<AiResult>
+  // The same, with the reply's text passed to onText piece by piece as it arrives.
+  stream(request: AiRequest, onText: (text: string) => void): Promise<AiResult>
+  // Adds an AI provider to Preferences > Assistant, next to the built-in ones: a
+  // description of an OpenAI-compatible API (address, models, prices). The app does the
+  // talking, and the key the user saves for it stays with the app: no `ra` call hands it
+  // to the plugin, and it's only sent to the address the provider had when it was saved.
+  // Its id in the app's settings is "<plugin id>/<provider id>".
+  registerProvider(provider: PluginProviderInput): Dispose
+  // Offers the assistant a tool (where the provider supports tools; not with Ollama). It
+  // runs when the model asks for it, and the reply shows that it was used. The model sees
+  // it as "<plugin id>__<name>" (64 characters at most).
+  registerTool(tool: PluginTool): Dispose
+  // Offers a skill in the assistant panel. A tab that chose it keeps the choice while the
+  // plugin is off (its chip says so), and uses it again when the plugin is back.
+  registerSkill(skill: PluginSkill): Dispose
+}
+
 export type SettingsSection = {
   // Shown under the plugin's name in Settings > Plugins while that dialog is open.
   // May return a clean-up, run when the dialog closes.
@@ -230,6 +299,7 @@ export type PluginApp = {
   // Network requests through the app, without the page's CORS limits (like Obsidian's).
   requestUrl(request: string | RequestUrlParam): Promise<RequestUrlResponse>
   readonly fs: PluginFs
+  readonly ai: PluginAi
 }
 
 export type PluginManifest = {
